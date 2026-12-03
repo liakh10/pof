@@ -22,7 +22,10 @@ program/
 audit2/
 docs-src/
 reports/*.md
-site/
+# site/prune.mjs is the last build step: it removes itself and the Verifier bundle's sources from the build directory
+site/*
+!site/prune.mjs
+design/
 cli/
 examples/
 **/test/

@@ -115,7 +115,7 @@
       "permanent": false
     }
   ],
-  "buildCommand": "npm --prefix verifier ci && npm --prefix verifier run build:verify",
+  "buildCommand": "npm --prefix verifier ci && npm --prefix verifier run build:verify && node site/prune.mjs --after-build",
   "headers": [
     {
       "source": "/((?!embed/|lab/).*)",
