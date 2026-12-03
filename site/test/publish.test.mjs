@@ -98,3 +98,27 @@ test('publish filter: sections, findings, columns, rows, items, clauses, sentenc
   const plain = '# T\n\nA paragraph\nover two lines.\n\n- an item\n  that continues\n\n  | a | b |\n  |---|---|\n  | 1 | 2 |\n';
   assert.equal(filterMarkdown(plain), plain);
 });
+
+test('ship: raw repository files are not uploaded to the site (.vercelignore), what the pages and the functions load is', () => {
+  const tracked = execFileSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean);
+  const ignored = new Set(execFileSync('git', ['ls-files', '-c', '-i', '--exclude-from=.vercelignore'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean));
+  const served = tracked.filter(f => !ignored.has(f));
+  for (const raw of ['CONTRACT.md', 'CHANGELOG.md', 'README.md', 'RINGS.md', 'SECURITY.md', 'program/wind-down.mjs', 'program/launch.mjs', 'program/idl/pof.json', 'site/build.mjs', 'site/publish-filter.mjs',
+    'site/test/publish.test.mjs', 'docs-src/trust.md', 'reports/audit.md', 'audit2/test/config.test.mjs', 'vercel.crons.json', 'cli/pof.js', 'sdk/README.md'])
+    assert.ok(tracked.includes(raw) && ignored.has(raw), `${raw} would be served`);
+  assert.deepEqual(served.filter(f => /^[^/]+\.md$|(^|\/)test\/|^(program|fuzz|audit|audit2|site|docs-src|lab|zk|bench|cli|examples)\/|^reports\/[^/]+\.md$/.test(f)), []);
+  const cfg = JSON.parse(read('vercel.json'));
+  for (const [name, fn] of Object.entries(cfg.functions)) {
+    assert.ok(served.includes(name), `${name} is ignored`);
+    for (const g of String(fn.includeFiles || '').replace(/[{}]/g, '').split(',').filter(Boolean)) {
+      const dir = g.split('*')[0];
+      if (dir.startsWith('node_modules/')) continue;
+      assert.ok(served.some(f => f.startsWith(dir)), `${g} (for ${name}) matches nothing that ships`);
+    }
+  }
+  // the Verifier bundle is built on Vercel from its own folder; the pages load ui/, client/, sdk/dist, embed/ and the film
+  for (const f of ['verifier/src/index.ts', 'verifier/scripts/build.mjs', 'verifier/package.json', 'verifier/package-lock.json', 'verifier/dist/BUILD.json', 'verifier/idl/pof.json',
+    'sdk/dist/index.js', 'sdk/package.json', 'client/pof-client.js', 'client/wallet.js', 'client/server/spr-proxy.js', 'embed/pof-badge.js', 'embed/svg.js', 'bots/link.html', 'witness/witness.js',
+    'mcp/core.js', 'film/pof.mp4', 'ui/app.js', 'config.js', 'index.html', 'c.html', 'reports/audit.html', 'docs/trust.html', 'package.json', 'package-lock.json'])
+    assert.ok(served.includes(f), `${f} must ship`);
+});

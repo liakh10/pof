@@ -14,3 +14,18 @@ examples/*/target/
 *.zkey
 .env*
 .vercel/
+# raw repository files are not part of the site: notes and specs at the root, the program workspace and its scripts, the
+# page sources and their build (the pages are committed), reviews, tools, examples, tests, the SDK's sources
+/*.md
+vercel.crons.json
+program/
+audit2/
+docs-src/
+reports/*.md
+site/
+cli/
+examples/
+**/test/
+sdk/*
+!sdk/dist/
+!sdk/package.json
