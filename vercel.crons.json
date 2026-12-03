@@ -18,6 +18,18 @@
       "schedule": "*/5 * * * *",
       "owner": "devx",
       "what": "the project's own log witness step (cosign the head, check the anchor, monitor certificates)"
+    },
+    {
+      "path": "/api/keeper/scan",
+      "schedule": "*/2 * * * *",
+      "owner": "verifier",
+      "what": "the keeper scan: revoke certificates whose notes were spent, sweep limit windows and expired escrow (skips until POF_KEEPER_LIVE=1)"
+    },
+    {
+      "path": "/api/keeper/anchor",
+      "schedule": "*/10 * * * *",
+      "owner": "verifier",
+      "what": "anchor the log head on chain (anchor_log) when the log grew since the last anchor (skips until POF_KEEPER_LIVE=1)"
     }
   ]
 }
