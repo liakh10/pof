@@ -121,5 +121,5 @@ No. Phase 2 is under internal review and not part of the launch program; every c
 
 **Has the code been audited?**
 It has had an internal security review by a separate reviewer inside the POF build, not a third-party audit. Findings, their
-status and their failing tests are in [`reports/audit.md`](https://github.com/liakh10/pof/blob/main/reports/audit.md).
+status and their failing tests are in the [security review report](/reports/audit).
 To report a problem, see [`SECURITY.md`](https://github.com/liakh10/pof/blob/main/SECURITY.md).

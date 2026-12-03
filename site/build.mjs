@@ -2,7 +2,9 @@
 // Builds the static POF site at the repo root from site/pages (the app pages), docs-src (the paper), reports/*.md,
 // docs-src/developers.md, CHANGELOG.md and the shared shell. Deterministic: the same inputs give the same bytes.
 //   node site/build.mjs            write the pages
-//   node site/build.mjs --check    build in memory, fail if a committed page differs or an internal link is dead
+//   node site/build.mjs --check    build in memory, fail if a committed page differs, an internal link is dead or a page
+//                                  says what the site leaves out
+// The report sources and CHANGELOG.md pass site/publish-filter.mjs first; the files are untouched.
 // The origin (canonical/og links, {{ORIGIN}} in /developers) comes from one place: config.js DOMAIN (default below until set).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { frontMatter, render, esc } from './md.mjs';
 import { shell, docsBody } from './layout.mjs';
+import { filterMarkdown, hiddenIds, BAN_RE } from './publish-filter.mjs';
 import { faviconSVG, sealSVG, markSVG, cardArtSVG } from '../ui/seal.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -124,9 +127,10 @@ if (exists('docs-src/developers.md')) {
 }
 
 /* ------------------------------------------------------------------ /reports */
-const reports = reportFiles.map(f => {
-  const { meta, body } = frontMatter(read(`reports/${f}`));
-  const r = render(body, { link: linker('reports') });
+const reportSrc = reportFiles.map(f => ({ f, ...frontMatter(read(`reports/${f}`)) }));
+const HIDDEN = hiddenIds(reportSrc.map(s => s.body));      // findings the pages leave out, by id, across every report
+const reports = reportSrc.map(({ f, meta, body }) => {
+  const r = render(filterMarkdown(body, HIDDEN), { link: linker('reports') });
   const slug = f.replace(/\.md$/, '');
   const firstP = (/<p>([\s\S]*?)<\/p>/.exec(r.html) || [])[1] || '';
   return { slug, meta, r, title: meta.title || r.title || slug, summary: meta.summary || firstP.replace(/<[^>]+>/g, '').slice(0, 260) };
@@ -151,7 +155,7 @@ pages.add('/reports');
 {
   let html, outline = [];
   if (exists('CHANGELOG.md')) {
-    const r = render(frontMatter(read('CHANGELOG.md')).body, { link: linker('') });
+    const r = render(filterMarkdown(frontMatter(read('CHANGELOG.md')).body, HIDDEN), { link: linker('') });
     html = r.html; outline = r.outline;
   } else {
     // until the changelog is written by hand: the repository's own history, grouped by day
@@ -217,6 +221,14 @@ for (const [p, s] of outputs) {
   outputs.set(p, t);
 }
 
+/* ------------------------------------------------------------------ copy: no page says what the site leaves out */
+const said = [];
+for (const [p, s] of outputs) {
+  if (!p.endsWith('.html')) continue;
+  const m = BAN_RE.exec(s);
+  if (m) said.push(`${p}: "${s.slice(Math.max(0, m.index - 40), m.index + 40).replace(/\s+/g, ' ')}"`);
+}
+
 /* ------------------------------------------------------------------ write or check */
 let changed = 0;
 for (const [p, s] of outputs) {
@@ -228,4 +240,5 @@ for (const [p, s] of outputs) {
 }
 if (dead.length) { const by = new Map(); for (const d of dead) { const u = d.split(': ')[1]; by.set(u, (by.get(u) || 0) + 1); } console.warn('links to pages not built yet: ' + [...by].map(([u, n]) => `${u} (${n})`).join(', ')); }
 console.log(`${CHECK ? 'checked' : 'built'} ${outputs.size} files (${changed} ${CHECK ? 'differ' : 'changed'}) for ${origin}`);
-if (CHECK && (changed || dead.length)) process.exit(1);
+if (said.length) console.warn('left-out topic on a page:\n  ' + said.join('\n  '));
+if (CHECK && (changed || dead.length || said.length)) process.exit(1);

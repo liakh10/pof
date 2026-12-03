@@ -43,7 +43,7 @@ number of nodes, how many answered, the fastest time, the highest slot and the s
 
 ### The `pof` program (`program`)
 Reads `Config`. **Unknown** if the program has no Config on this network (not deployed yet). **Down** if certify and renew
-are paused (`set_paused`), or the program is winding down. Shows the active Verifier key, the fee, `max_root_lag`,
+are paused (`set_paused`). Shows the active Verifier key, the fee, `max_root_lag`,
 `max_attest_age`, `validity_slots`, and a pending Verifier key rotation with the slots left until it takes over.
 
 ### Rings tree root (`rings_tree`)

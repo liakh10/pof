@@ -12,7 +12,7 @@ and the `pof` program checks it itself. The program learns that the subject hold
 nothing else: no amount, no `nk`, no leaf, no nullifier, and not which ring the money sits in.
 
 **Status: in development, not deployed.** The circuit, a development setup, the browser prover and the on-chain instruction
-`certify_zk` are built and tested; the numbers are below and in the [zk test report](https://github.com/liakh10/pof/blob/main/reports/zk.md).
+`certify_zk` are built and tested; the numbers are below and in the [zk test report](/reports/zk).
 The setup is a **development setup** made on one machine. `certify_zk` stays switched off until the public ceremony
 described at the end has run.
 

@@ -13,7 +13,7 @@ A certificate ends in one of these ways. Each one is an instruction anyone can c
 | `revoke_spent` | anyone holding a disclosed note's salt and nullifier | a disclosed note is spent on the Rings program | that note's salt and nullifier (status 1) |
 | `revoke_by_holder` | the certificate's controller, signing the transaction | any time | nothing beyond the revocation (status 2) |
 | `revoke_signed` | anyone (normally the relayer) submitting the controller's signed revoke statement | any time, until the statement's `valid_until` slot | the same as `revoke_by_holder` (status 2) |
-| `expire` | anyone | after `expiry_slot` (or during the wind-down) | nothing; the account closes and its rent goes back to its payer |
+| `expire` | anyone | after `expiry_slot` | nothing; the account closes and its rent goes back to its payer |
 | `void_by_key` | anyone | after the admin revoked the Verifier key that signed it (`revoke_verifier_key`) | that its signing key was revoked (status 4, voided) |
 
 A certificate whose status byte is still "live" but whose `expiry_slot` has passed reads as **expired** everywhere (the
@@ -124,8 +124,7 @@ voided this way certifies again with the current key; the notes are unaffected.
 ## expire
 
 After `expiry_slot`, anyone may call `expire`. The account closes and its rent goes back to the certificate's payer:
-the wallet for a wallet certificate, the relayer for a relayed one. During a wind-down (`close_begin`), anyone may expire
-any certificate at once.
+the wallet for a wallet certificate, the relayer for a relayed one.
 
 A subject can be certified again over a certificate that is revoked or past its expiry. The new `certify` must carry a
 newer attestation; the old account's rent goes back to its previous payer first.

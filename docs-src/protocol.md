@@ -203,7 +203,7 @@ Verifier key in Config and whose message equals the rebuilt bytes. It also check
 - the asset is enabled and the tier exists in its table; 1 to 8 salted hashes, strictly ascending;
 - `issued_slot ≤ now`, `now − issued_slot ≤ 300`; `root_slot ≤ issued_slot`, `issued_slot − root_slot ≤ 9,000`;
   `issued_slot < expiry_slot ≤ issued_slot + validity_slots` (216,000 at launch, capped at 1,512,000), `expiry_slot > now`;
-- not paused, not winding down;
+- not paused;
 - an existing certificate account is replaced only if it is no longer live and the new attestation is newer; its rent goes
   back to its previous payer.
 

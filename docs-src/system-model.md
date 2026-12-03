@@ -114,7 +114,7 @@ it or records an alarm (CONTRACT §8).
 
 | account | seeds (program) | holds |
 |---|---|---|
-| Config | `["config"]` (pof) | admin, dev, relayer, verifier, next verifier and its slot, $ROOT mint, parameters, tier tables, paused, closing |
+| Config | `["config"]` (pof) | admin, dev, relayer, verifier, next verifier and its slot, $ROOT mint, parameters, tier tables, paused |
 | Treasury | `["treasury"]` (pof) | the fees, and counters: certified, renewed, revoked, expired, live, sum of live tier minimums, relayed, exempt, the anchored log head |
 | Certificate | `["cert", subject_hash, [asset]]` (pof) | subject kind and hash, asset, tier, status, slots, tree root, the sorted salted nullifier hashes, payer, controller, the Verifier key that signed, the log index, and after a spend the revealed pair |
 | Room | `["room", creator, id]` (pof_gate) | asset, minimum tier, open, name, counters |

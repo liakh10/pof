@@ -157,7 +157,7 @@ event or its log entry.</li></ul>
 instruction right before it is an Ed25519-program instruction with exactly one signature, whose key is the <strong>active</strong>
 Verifier key in Config and whose message equals the rebuilt bytes. It also checks, by itself:</p>
 <ul><li>kinds 0 and 2: the subject hash is the §1 hash of the controller; kind 1: the controller is not the default key;</li><li>the asset is enabled and the tier exists in its table; 1 to 8 salted hashes, strictly ascending;</li><li><code>issued_slot ≤ now</code>, <code>now − issued_slot ≤ 300</code>; <code>root_slot ≤ issued_slot</code>, <code>issued_slot − root_slot ≤ 9,000</code>;
-<code>issued_slot &lt; expiry_slot ≤ issued_slot + validity_slots</code> (216,000 at launch, capped at 1,512,000), <code>expiry_slot &gt; now</code>;</li><li>not paused, not winding down;</li><li>an existing certificate account is replaced only if it is no longer live and the new attestation is newer; its rent goes
+<code>issued_slot &lt; expiry_slot ≤ issued_slot + validity_slots</code> (216,000 at launch, capped at 1,512,000), <code>expiry_slot &gt; now</code>;</li><li>not paused;</li><li>an existing certificate account is replaced only if it is no longer live and the new attestation is newer; its rent goes
 back to its previous payer.</li></ul>
 <p>It takes the fee (<a href="/docs/fees">Fees</a>), writes the certificate at <code>[&quot;cert&quot;, subject_hash, [asset]]</code>, updates the Treasury counters
 and emits <code>Certified</code>.</p>

@@ -103,6 +103,18 @@
       "destination": "/api/card?subject=:subject"
     }
   ],
+  "redirects": [
+    {
+      "source": "/reports/:name([\\w-]+)\\.md",
+      "destination": "/reports/:name",
+      "permanent": false
+    },
+    {
+      "source": "/CHANGELOG.md",
+      "destination": "/changelog",
+      "permanent": false
+    }
+  ],
   "buildCommand": "npm --prefix verifier ci && npm --prefix verifier run build:verify",
   "headers": [
     {

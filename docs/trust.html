@@ -85,7 +85,7 @@ transaction. That only costs the protocol its fee (<a href="/docs/fees">Fees</a>
 <p>The admin cannot sign attestations. The <code>pof</code> program is deployed with the upgradeable loader, and its upgrade
 authority is the admin key: whoever holds it can change the program. Check the current authority on chain
 (<code>solana program show pofP4QRRDXnmDN9CNYiAGHfwMEgM7sLWhVcUMpsbynT</code>); any change to it is recorded in the
-<a href="https://github.com/liakh10/pof/blob/main/CHANGELOG.md" rel="noopener" target="_blank">changelog</a>.</p>
+<a href="/changelog">changelog</a>.</p>
 <h2 id="3-helius-the-rings-programs-the-tree-and-the-indexer">3. Helius: the Rings programs, the tree and the indexer<a class="anchor" href="#3-helius-the-rings-programs-the-tree-and-the-indexer" aria-label="Link to this section">#</a></h2>
 <p>POF certifies notes held in Helius Privacy Rings, so it inherits their trust:</p>
 <ul><li><strong>The Rings programs</strong> (<code>ring1GaLC…</code>, <code>regy3WAe…</code>) are upgradeable by their authority. POF reads their accounts; if
@@ -138,7 +138,7 @@ addresses, timing). The keeper's kits are sealed with AES-256-GCM under a key he
 holds that key and the Blob store can read the (salt, nullifier) pairs, which let them revoke, nothing more.</p>
 <h2 id="10-open-findings">10. Open findings<a class="anchor" href="#10-open-findings" aria-label="Link to this section">#</a></h2>
 <p>An <strong>internal</strong> security review of this code base (by a separate reviewer inside the POF build, not a third-party audit
-firm) is recorded in <a href="https://github.com/liakh10/pof/blob/main/reports/audit.md" rel="noopener" target="_blank"><code>reports/audit.md</code></a>
+firm) is recorded in the <a href="/reports/audit">security review report</a>
 with failing tests for each finding. A finding stays listed there, with its status, until its test passes.</p>
     <nav class="docs-next" aria-label="Pages"><a class="prev" href="/docs"><span>Previous</span>Proof of Funds</a><a class="next" href="/docs/motivation"><span>Next</span>Motivation</a></nav>
   </article>

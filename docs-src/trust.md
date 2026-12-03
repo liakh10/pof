@@ -71,7 +71,7 @@ transaction. That only costs the protocol its fee ([Fees](fees)).
 The admin cannot sign attestations. The `pof` program is deployed with the upgradeable loader, and its upgrade
 authority is the admin key: whoever holds it can change the program. Check the current authority on chain
 (`solana program show pofP4QRRDXnmDN9CNYiAGHfwMEgM7sLWhVcUMpsbynT`); any change to it is recorded in the
-[changelog](https://github.com/liakh10/pof/blob/main/CHANGELOG.md).
+[changelog](/changelog).
 
 ## 3. Helius: the Rings programs, the tree and the indexer
 
@@ -149,5 +149,5 @@ holds that key and the Blob store can read the (salt, nullifier) pairs, which le
 ## 10. Open findings
 
 An **internal** security review of this code base (by a separate reviewer inside the POF build, not a third-party audit
-firm) is recorded in [`reports/audit.md`](https://github.com/liakh10/pof/blob/main/reports/audit.md)
+firm) is recorded in the [security review report](/reports/audit)
 with failing tests for each finding. A finding stays listed there, with its status, until its test passes.
