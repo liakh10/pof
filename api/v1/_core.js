@@ -1,7 +1,7 @@
 // The /v1 router: pure (request in, response out), so tests run it without a server.
 import fs from "node:fs";
 import {
-  sdk, HttpError, getClient, remember, lookupSubject, certJson, roomJson, parseIntParam, parseAssetParam, parseTierParam,
+  sdk, HttpError, getClient, remember, lookupSubject, lookupSubjects, BATCH_MAX, certJson, roomJson, parseIntParam, parseAssetParam, parseTierParam,
   logBase, verifiedHead, verifiedProof, logGet, readWitnessDoc, trustedKeys, LIST_ALL, forgetLog,
 } from "./_lib.js";
 import { renderBadge, badgeState } from "../../embed/svg.js";
@@ -48,6 +48,7 @@ export async function handleV1(req) {
         gateProgramId: env.POF_GATE_PROGRAM_ID || sdk.POF_GATE_PROGRAM_ID,
         endpoints: [
           "GET /v1/certificates/{subject}",
+          "GET /v1/certificates?subjects=q1,q2,...&asset=&minTier=",
           "GET /v1/certificates?asset=&tier=&minTier=&status=&kind=&limit=&cursor=",
           "GET /v1/rooms",
           "GET /v1/rooms/{room}",
@@ -77,6 +78,19 @@ export async function handleV1(req) {
         const minTier = parseTierParam(q.minTier, asset, "minTier");
         const body = await lookupSubject(client, rest[0], { asset, minTier });
         return json(200, body, cache(5, 30));
+      }
+      if (rest.length === 0 && q.subjects !== undefined) {
+        // batch: up to BATCH_MAX subjects, each answered exactly like /v1/certificates/{subject}, in one account read
+        for (const k of ["tier", "status", "kind", "limit", "cursor"]) {
+          if (q[k] !== undefined) throw new HttpError(400, "bad_param", `${k} is a list parameter; it cannot be used with subjects`);
+        }
+        const subjects = String(q.subjects).split(",").map((s) => s.trim());
+        if (!q.subjects || subjects.some((s) => s === "")) throw new HttpError(400, "bad_param", "subjects is a comma-separated list of subjects, none empty");
+        if (subjects.length > BATCH_MAX) throw new HttpError(400, "too_many_subjects", `at most ${BATCH_MAX} subjects per request (got ${subjects.length})`);
+        const asset = parseAssetParam(q.asset);
+        const minTier = parseTierParam(q.minTier, asset, "minTier");
+        const { slot, results } = await lookupSubjects(client, subjects, { asset, minTier });
+        return json(200, { slot, count: results.length, results }, cache(5, 30));
       }
       if (rest.length === 0) {
         const asset = parseAssetParam(q.asset);

@@ -123,13 +123,18 @@ export async function lookupSubject(client, query, { asset, minTier } = {}) {
     if (e instanceof sdk.RpcError) throw new HttpError(502, "rpc_error", "the Solana RPC did not answer, try again");
     throw new HttpError(400, "bad_subject", e.message);
   }
+  return shapeLookup(r, { asset, minTier });
+}
+
+/** The answer of GET /v1/certificates/{subject}, from a lookup result ({ query, slot, candidates, certificates }). */
+export function shapeLookup(r, { asset, minTier } = {}) {
   const byHash = new Map(r.candidates.map((c) => [c.subjectHash, c]));
-  const certificates = r.certificates
+  const certificates = [...r.certificates]
     .sort((a, b) => Number(b.live) - Number(a.live) || b.tier - a.tier || a.asset - b.asset)
     .map((c) => certJson(c, byHash.get(c.subjectHash)?.value ?? null));
   const matched = r.candidates.filter((c) => r.certificates.some((x) => x.subjectHash === c.subjectHash));
   const out = {
-    query,
+    query: r.query,
     slot: r.slot,
     subjects: (matched.length ? matched : r.candidates).map((c) => ({
       kind: sdk.SUBJECT_KIND_NAMES[c.kind] ?? null, value: c.value, subjectHash: c.subjectHash,
@@ -147,6 +152,75 @@ export async function lookupSubject(client, query, { asset, minTier } = {}) {
     out.check = { asset: sdk.ASSETS[asset].symbol, minTier, minTierLabel: sdk.tierLabel(asset, minTier), ok: reason === "ok", reason };
   }
   return out;
+}
+
+export const BATCH_MAX = 50;
+
+/**
+ * Many subjects in ONE account read: every candidate's certificate PDA for every asset, plus pof's Config (for the revoked
+ * verifier keys), through getMultipleAccounts (the RPC client chunks by 100 inside). Each item is shaped exactly like
+ * GET /v1/certificates/{subject}. Accounts not owned by the program are ignored.
+ */
+export async function lookupSubjects(client, queries, { asset, minTier } = {}) {
+  if (minTier !== undefined && asset === undefined) throw new HttpError(400, "bad_param", "minTier needs asset");
+  const assets = asset === undefined ? Object.keys(sdk.ASSETS).map(Number) : [asset];
+  const programId = client.programId;
+  // plan per distinct query: candidates and the addresses they own in the read
+  const plans = new Map();
+  const addrs = [];
+  const index = new Map();
+  for (let i = 0; i < queries.length; i++) {
+    const query = queries[i];
+    if (plans.has(query)) continue;
+    let q;
+    try {
+      q = sdk.parseSubjectQuery(query);
+    } catch (e) {
+      throw new HttpError(400, "bad_subject", `subjects[${i}]: ${e.message}`, { index: i });
+    }
+    const candidates = [];
+    if (q.type === "hash") candidates.push({ kind: -1, value: null, subjectHash: sdk.toHex(q.hash) });
+    else for (const s of q.subjects) candidates.push({ kind: s.kind, value: s.value, subjectHash: sdk.toHex(await sdk.subjectHash(s)) });
+    const own = [];
+    for (const c of candidates) for (const a of assets) {
+      const [addr] = await sdk.certificateAddress(sdk.fromHex(c.subjectHash), a, programId);
+      if (!index.has(addr)) { index.set(addr, addrs.length); addrs.push(addr); }
+      own.push(addr);
+    }
+    plans.set(query, { candidates, own });
+  }
+  const [cfg] = await sdk.configAddress(programId);
+  const all = [...addrs, cfg];
+  let slot, accounts;
+  try {
+    if (client.rpc.getAccountsWithSlot) ({ slot, accounts } = await client.rpc.getAccountsWithSlot(all));
+    else [accounts, slot] = await Promise.all([client.rpc.getAccounts(all), client.rpc.getSlot()]);
+  } catch (e) {
+    if (e instanceof sdk.RpcError) throw new HttpError(502, "rpc_error", "the Solana RPC did not answer, try again");
+    throw e;
+  }
+  const cfgAcc = accounts[all.length - 1];
+  let revoked = [];
+  if (cfgAcc && cfgAcc.owner === programId) {
+    try { revoked = sdk.decodeConfig(cfgAcc.data).revokedKeys; } catch {}
+  }
+  const decoded = new Map();
+  addrs.forEach((addr, i) => {
+    const acc = accounts[i];
+    if (!acc || acc.owner !== programId) return;
+    let c;
+    try { c = sdk.decodeCertificate(addr, acc.data); } catch { return; }
+    const s = sdk.effectiveStatus(c, slot, revoked);
+    decoded.set(addr, { ...c, effectiveStatus: s, live: s === "live" });
+  });
+  const shaped = new Map();
+  for (const [query, p] of plans) {
+    const certificates = [...new Set(p.own)].map((a) => decoded.get(a)).filter(Boolean);
+    const candidates = p.candidates.map((c) => ({ ...c }));
+    for (const c of candidates) if (c.kind === -1) c.kind = certificates.find((x) => x.subjectHash === c.subjectHash)?.subjectKind ?? -1;
+    shaped.set(query, shapeLookup({ query, slot, candidates, certificates }, { asset, minTier }));
+  }
+  return { slot, results: queries.map((q) => shaped.get(q)) };
 }
 
 export function roomJson(r) {

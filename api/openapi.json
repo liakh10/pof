@@ -162,8 +162,22 @@
     "/certificates": {
       "get": {
         "operationId": "listCertificates",
-        "summary": "List certificates",
+        "summary": "List certificates, or look up many subjects at once",
+        "description": "Without `subjects`: every certificate, filtered and paged. With `subjects` (1 to 50, comma-separated, each in any form `/certificates/{subject}` takes): one batch lookup in a single chain read, answered as `{ slot, count, results }` where `results[i]` has exactly the shape of `/certificates/{subject}` for `subjects[i]`, in input order. `asset` and `minTier` apply to every item; `tier`, `status`, `kind`, `limit` and `cursor` cannot be combined with `subjects` (400 `bad_param`); more than 50 is 400 `too_many_subjects`; an unreadable item is 400 `bad_subject`.",
         "parameters": [
+          {
+            "name": "subjects",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "batch lookup: up to 50 subjects, comma-separated",
+            "examples": {
+              "hashes": {
+                "value": "<64-hex>,<64-hex>"
+              }
+            }
+          },
           {
             "name": "asset",
             "in": "query",

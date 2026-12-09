@@ -70,6 +70,7 @@ retry), 503 (not configured).
 |---|---|
 | `GET /v1/certificates/{subject}` | every certificate of one subject; `?asset=SOL&minTier=4` adds a yes/no `check` |
 | `GET /v1/certificates?asset=&tier=&minTier=&status=&kind=&limit=&cursor=` | list, newest first, paged |
+| `GET /v1/certificates?subjects=q1,q2,…` | up to 50 subjects in one request and one chain read: `{ slot, count, results }`, each result shaped like `/v1/certificates/{subject}`, in order; `asset` and `minTier` apply to all |
 | `GET /v1/rooms` · `GET /v1/rooms/{room}` | pof_gate rooms; one room with its members and whether each still passes |
 | `GET /v1/stats` | live, revoked, expired, renewed; certified sums (tier minimums, never amounts); log size |
 | `GET /v1/config` | active verifier key, fee, validity, tier tables |

@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Extension privacy policy · Proof of Funds</title>
+<meta name="description" content="What the Proof of Funds browser extension reads, what it sends, to whom, and what it keeps.">
+<link rel="canonical" href="https://proofoffunds.vercel.app/extension/privacy">
+<meta name="theme-color" content="#f3efe6">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/ui/fonts/mona-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/ui/tokens.css">
+<link rel="stylesheet" href="/ui/site.css">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Proof of Funds">
+<meta property="og:title" content="Extension privacy policy · Proof of Funds">
+<meta property="og:description" content="What the Proof of Funds browser extension reads, what it sends, to whom, and what it keeps.">
+<meta property="og:url" content="https://proofoffunds.vercel.app/extension/privacy">
+<meta property="og:image" content="https://proofoffunds.vercel.app/api/card/proof-of-funds.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://proofoffunds.vercel.app/api/card/proof-of-funds.png">
+
+<script src="/config.js"></script>
+<script type="module" src="/ui/app.js"></script>
+<script type="module" src="/ui/docs.js"></script>
+</head>
+<body class="page-docs" data-page="">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <a class="brand" href="/" aria-label="Proof of Funds, home"><svg class="mark mark-live" viewBox="-50 -50 100 100" width="30" height="30" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><circle r="46" fill="none" stroke="var(--ink)" stroke-width="2.5"/><circle r="37" fill="none" stroke="var(--signal)" stroke-width="8"/><circle r="26" fill="var(--ink)"/><path d="M -11 0 L -3 8 L 12 -7" stroke="var(--paper)" stroke-width="7" fill="none" stroke-linecap="square" stroke-linejoin="miter"/></svg><span class="brand-name">Proof of Funds</span></a>
+  <nav class="nav" id="nav" aria-label="Main"><a href="/">Certificates</a><a href="/get">Get certified</a><a href="/verify">Verify</a><a href="/rooms">Rooms</a><a href="/log">Log</a><a href="/docs">Docs</a><a href="/developers">Developers</a></nav>
+  <div class="top-end"><span class="top-slot" data-slot-mini hidden><span class="dot"></span><span data-slot-text></span></span><button class="menu" type="button" aria-expanded="false" aria-controls="nav"><span class="menu-bars"></span><span class="sr">Menu</span></button></div>
+</header>
+<main id="main">
+<div class="docs">
+  <aside class="docs-side" aria-label="Sections">
+    <details class="docs-pick" open><summary>Extension</summary><ol class="docs-list"><li><a href="/extension/privacy" aria-current="page"><span class="n">01</span>Extension privacy</a></li></ol></details>
+  </aside>
+  <article class="prose" data-docs>
+    <p class="kicker">What the Proof of Funds browser extension reads, what it sends, to whom, and what it keeps.</p>
+    <h1 id="proof-of-funds-extension-privacy-policy">Proof of Funds extension: privacy policy</h1>
+<p>Effective 2026-12-09. This policy covers the Proof of Funds browser extension for Chrome, Edge, Brave and Firefox. It
+does not cover this website or the sites you visit.</p>
+<h2 id="what-the-extension-does">What the extension does<a class="anchor" href="#what-the-extension-does" aria-label="Link to this section">#</a></h2>
+<p>On X, Telegram Web, Discord, DexScreener, Birdeye, Solscan and pump.fun, the extension finds X handles and Solana
+wallet addresses on the page you are reading and, when a Proof of Funds certificate exists for one, shows a small badge
+next to it: the tier, the asset, and whether the certificate is live, revoked, expired or voided. The popup lets you
+check any wallet or @handle, pin subjects you follow, and change the settings.</p>
+<h2 id="data-it-handles">Data it handles<a class="anchor" href="#data-it-handles" aria-label="Link to this section">#</a></h2>
+<ul><li><strong>Subjects found on pages:</strong> X handles and Solana wallet addresses in the text and links of the supported sites,
+only those on screen or close to it.</li><li><strong>What you type into the popup's Check box,</strong> and the subjects you pin.</li><li><strong>Your settings:</strong> which sites are on, the badge style, the source, your RPC address if you set one, and the privacy
+mode.</li></ul>
+<p>It never reads compose boxes, chat inputs, search fields or anything else you type into a page. It does not read page
+text beyond looking for handles and addresses, and it never sends page text anywhere.</p>
+<h2 id="what-is-sent-and-to-whom">What is sent, and to whom<a class="anchor" href="#what-is-sent-and-to-whom" aria-label="Link to this section">#</a></h2>
+<p>The extension contacts at most two places, and nothing else.</p>
+<ol><li><p><strong>The Proof of Funds API</strong> at <code>https://proofoffunds.vercel.app/v1</code>, unless you choose the <em>Chain only</em> source.
+Lookups from all your tabs are gathered and sent as one request,
+<code>GET /v1/certificates?subjects=&lt;up to 50 comma-separated values&gt;</code>; if that request cannot be answered, the extension
+falls back to one request per subject, <code>GET /v1/certificates/&lt;value&gt;</code>. Each value is</p>
+<ul><li>by default, a 64-character subject hash: <code>sha256(&quot;pof:x:&quot; + lowercase handle)</code> or
+<code>sha256(&quot;pof:wallet:&quot; + address)</code>. The API never receives the handle or the address in clear. A hash is a
+pseudonym, not anonymity: anyone who already suspects a handle can hash it and compare;</li><li>only if you turn on <em>Send handles and keys in clear</em>: the <code>@handle</code> or the bare address.
+Requests carry no cookies, no Referer, no page URL, no page text and no tab or browsing information, and are not
+stored in the browser's HTTP cache. Like any request they show your IP address and the extension's origin to the
+API's host (Vercel). Answers are cached, so a subject seen on many pages is asked about once per cache lifetime. The
+popup's <em>What was sent</em> lists every request of the session.</li></ul></li><li><strong>Your own Solana RPC,</strong> only in the on-chain sources (<em>POF API, verified on chain</em> and <em>Chain only</em>):
+<code>getMultipleAccounts</code> with the certificate account addresses of the subjects in a batch (derived from the subject
+hashes) and the program's Config address. The RPC provider can match an address to a subject it already suspects, in
+the same way.</li></ol>
+<p>Clicking a badge or <em>Certificate page</em> opens <code>/c/&lt;subject&gt;</code> on this website with the subject in the address: that is a
+page you chose to open.</p>
+<h2 id="what-is-stored-and-where">What is stored, and where<a class="anchor" href="#what-is-stored-and-where" aria-label="Link to this section">#</a></h2>
+<ul><li>Settings and pinned subjects: in the browser's extension storage on this device (<code>storage.local</code>). They are not
+synced to any server.</li><li>The lookup cache: in memory (<code>storage.session</code>), up to 2,000 answers, each for 30 seconds to 5 minutes. It is gone
+when the browser closes, and <em>Clear cache</em> in Settings empties it at once.</li><li>The list of requests shown in <em>What was sent</em>: in memory for the session.</li></ul>
+<p>Removing the extension removes all of it.</p>
+<h2 id="what-is-never-collected">What is never collected<a class="anchor" href="#what-is-never-collected" aria-label="Link to this section">#</a></h2>
+<p>No analytics, no telemetry, no crash or error reporting, no advertising identifiers. No browsing history, no list of
+the pages or tabs you open, no page content, no cookies, no passwords, no form data, no keystrokes, no location, no
+contacts. There are no accounts and no sign-in. The extension loads no remote code: everything it runs is in the
+package.</p>
+<h2 id="sharing-and-use">Sharing and use<a class="anchor" href="#sharing-and-use" aria-label="Link to this section">#</a></h2>
+<p>The data described above is used only to show certificate badges and answer your checks. It is not sold, not rented,
+not shared with or transferred to third parties, not used for advertising, and not used to determine creditworthiness
+or for lending. The API's logs at the host are not joined with any other data and are not used to profile anyone.</p>
+<h2 id="permissions">Permissions<a class="anchor" href="#permissions" aria-label="Link to this section">#</a></h2>
+<div class="table"><table><thead><tr><th>permission</th><th>why</th></tr></thead><tbody><tr><td><code>x.com</code>, <code>twitter.com</code>, <code>mobile.twitter.com</code>, <code>web.telegram.org</code>, <code>discord.com</code> (and <code>ptb.</code>, <code>canary.</code>), <code>dexscreener.com</code>, <code>birdeye.so</code>, <code>solscan.io</code>, <code>pump.fun</code> (and <code>www.</code>)</td><td>the script that finds handles and addresses and draws badges runs on these sites and nowhere else</td></tr><tr><td><code>proofoffunds.vercel.app</code></td><td>the public API that answers lookups</td></tr><tr><td><code>storage</code></td><td>settings and pinned subjects on this device, and the in-memory lookup cache</td></tr></tbody></table></div>
+<p>It asks for nothing else: no access to all sites, no tabs, no history, no cookies, no web request interception.</p>
+<h2 id="changes">Changes<a class="anchor" href="#changes" aria-label="Link to this section">#</a></h2>
+<p>If this policy changes, the new version is published at this address with a new effective date, and the extension's
+store listing links here. A change that sends more data than described above would ship only in a new version of the
+extension, with this page updated first.</p>
+<h2 id="contact">Contact<a class="anchor" href="#contact" aria-label="Link to this section">#</a></h2>
+<p>Questions about this policy or the extension: see the <a href="/">Proof of Funds website</a> and the <a href="/developers">developer
+documentation</a>.</p>
+    <nav class="docs-next" aria-label="Pages"><span></span></nav>
+  </article>
+  <aside class="docs-toc" aria-label="On this page"><h2>On this page</h2><ol><li class="d2"><a href="#what-the-extension-does">What the extension does</a></li><li class="d2"><a href="#data-it-handles">Data it handles</a></li><li class="d2"><a href="#what-is-sent-and-to-whom">What is sent, and to whom</a></li><li class="d2"><a href="#what-is-stored-and-where">What is stored, and where</a></li><li class="d2"><a href="#what-is-never-collected">What is never collected</a></li><li class="d2"><a href="#sharing-and-use">Sharing and use</a></li><li class="d2"><a href="#permissions">Permissions</a></li><li class="d2"><a href="#changes">Changes</a></li><li class="d2"><a href="#contact">Contact</a></li></ol></aside>
+</div>
+</main>
+<footer class="foot">
+  <div class="foot-grid">
+    <div class="foot-lead">
+      <p class="foot-claim">Post proof,<br>not wallet.</p>
+      <div class="ca" data-ca></div>
+      <div class="foot-links" data-token-links></div>
+    </div>
+    <div class="foot-col"><h2>Protocol</h2><ul><li><a href="/docs">The paper</a></li><li><a href="/docs/trust">Trust points</a></li><li><a href="/docs/threat-model">Threat model</a></li><li><a href="/docs/privacy">Privacy</a></li><li><a href="/docs/revocation">Revocation</a></li><li><a href="/docs/fees">Fees</a></li></ul></div><div class="foot-col"><h2>Check</h2><ul><li><a href="/verify">Verify a subject</a></li><li><a href="/log">Transparency log</a></li><li><a href="/rooms">Rooms</a></li><li><a href="/status">Status</a></li></ul></div><div class="foot-col"><h2>Build</h2><ul><li><a href="/developers">Developers</a></li><li><a href="/developers#http-api">HTTP API</a></li><li><a href="/developers#the-sdk">SDK</a></li><li><a href="/v1/openapi.json">OpenAPI</a></li></ul></div><div class="foot-col"><h2>Record</h2><ul><li><a href="/changelog">Changelog</a></li><li><a href="/reports">Test reports</a></li><li><a href="/docs/glossary">Glossary</a></li><li><a href="https://github.com/liakh10/pof" rel="noopener" target="_blank">Source code</a></li></ul></div>
+  </div>
+  <dl class="foot-facts">
+    <div><dt>Program</dt><dd><a class="mono" href="https://solscan.io/account/pofP4QRRDXnmDN9CNYiAGHfwMEgM7sLWhVcUMpsbynT" rel="noopener" target="_blank">pofP4QRRDXnmDN9CNYiAGHfwMEgM7sLWhVcUMpsbynT</a></dd></div>
+    <div><dt>Gate program</dt><dd><a class="mono" href="https://solscan.io/account/gatSToJMD8ZPLa85fKj6seYHUtYx4ah3ptZvLkisLPU" rel="noopener" target="_blank">gatSToJMD8ZPLa85fKj6seYHUtYx4ah3ptZvLkisLPU</a></dd></div>
+    <div><dt>Verifier bundle sha256</dt><dd class="mono">1669327c7f333e63d29e959db7a0377ab0c3b9f1e065a99f4837ac329b766091</dd></div>
+  </dl>
+  <p class="foot-note">Built on Helius Privacy Rings. A certificate proves a minimum, never an amount, and it is only as private as the subject you choose.</p>
+</footer>
+</body>
+</html>

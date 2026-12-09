@@ -126,6 +126,16 @@ if (exists('docs-src/developers.md')) {
   pages.add('/developers');
 }
 
+/* ------------------------------------------------------------------ /extension/privacy (the browser extension's policy, linked from its store listings) */
+if (fs.existsSync(path.join(here, 'pages', 'extension-privacy.md'))) {
+  const { meta, body } = frontMatter(fs.readFileSync(path.join(here, 'pages', 'extension-privacy.md'), 'utf8'));
+  const r = render(body, { origin, link: linker('site/pages') });
+  const secs = [{ slug: 'extension-privacy', title: 'Extension privacy', href: '/extension/privacy', num: '01' }];
+  const html = docsBody({ sections: secs, current: 'extension-privacy', html: r.html, outline: r.outline, meta, kicker: 'Extension' });
+  emit('extension/privacy.html', shell({ title: meta.title || 'Extension privacy policy', description: meta.summary, nav: '', body: html, canonical: '/extension/privacy', scripts: ['/ui/docs.js'], bodyClass: 'page-docs' }, site));
+  pages.add('/extension/privacy');
+}
+
 /* ------------------------------------------------------------------ /reports */
 const reportSrc = reportFiles.map(f => ({ f, ...frontMatter(read(`reports/${f}`)) }));
 const HIDDEN = hiddenIds(reportSrc.map(s => s.body));      // findings the pages leave out, by id, across every report

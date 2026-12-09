@@ -45,6 +45,23 @@ test("GET /v1/certificates/@anon over HTTP reads the chain through a real JSON-R
   assert.equal(j.certificates[0].tierLabel, "≥ 10,000 SOL");
 });
 
+test("GET /v1/certificates?subjects= over HTTP: 50 bare keys (201 accounts, chunked by the RPC client) in order", async () => {
+  const { rand } = await import("./fixtures.mjs");
+  const subjects = [w.whale, ...Array.from({ length: 48 }, () => rand()), "@anon"];
+  const r = await fetch(`${base}/v1/certificates?subjects=${subjects.map(encodeURIComponent).join(",")}&asset=SOL&minTier=1`);
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get("cache-control"), /s-maxage=5, stale-while-revalidate=30/);
+  const j = await r.json();
+  assert.equal(j.count, 50);
+  assert.deepEqual(j.results.map((x) => x.query), subjects);
+  assert.equal(j.results[0].check.ok, true);
+  assert.equal(j.results[49].check.ok, true);
+  assert.ok(j.results.slice(1, 49).every((x) => x.check.reason === "no_certificate"));
+  const tooMany = await fetch(`${base}/v1/certificates?subjects=${[...subjects, "@x"].join(",")}`);
+  assert.equal(tooMany.status, 400);
+  assert.equal((await tooMany.json()).error.code, "too_many_subjects");
+});
+
 test("GET /v1/stats, /v1/rooms/:room, /v1/log/proof/1 over HTTP", async () => {
   assert.equal((await (await fetch(`${base}/v1/stats`)).json()).live, 3);
   assert.equal((await (await fetch(`${base}/v1/rooms/${w.room}`)).json()).liveMembers, 1);

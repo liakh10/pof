@@ -367,3 +367,72 @@ test("voided (revoked verifier key) and settling (zk) read through /v1, the badg
   r = await get("stats");
   assert.ok(r.json.voided >= 1);
 });
+
+test("GET /v1/certificates?subjects= answers each item exactly like the single route, in order, in one account read", async () => {
+  const sdk = await import("../../../sdk/dist/index.js");
+  const anonHash = sdk.toHex(await sdk.subjectHash(sdk.xSubject("anon")));
+  const nobody = rand();
+  const subjects = [w.whale, "@Anon", `badge:${w.badge}`, anonHash, nobody, w.spent, w.whale];
+  w.rpc.calls.length = 0;
+  const r = await get("certificates", { subjects: subjects.join(",") });
+  assert.equal(r.status, 200);
+  assert.equal(r.headers["access-control-allow-origin"], "*");
+  assert.equal(r.headers["cache-control"], "public, max-age=0, s-maxage=5, stale-while-revalidate=30");
+  // one getMultipleAccounts (every candidate x every asset + the Config), nothing else
+  assert.deepEqual(w.rpc.calls, ["getMultipleAccounts"]);
+  assert.equal(r.json.count, subjects.length);
+  assert.equal(r.json.results.length, subjects.length);
+  assert.equal(typeof r.json.slot, "number");
+  for (let i = 0; i < subjects.length; i++) {
+    clearMemo();
+    const one = await get(`certificates/${encodeURIComponent(subjects[i])}`);
+    assert.deepEqual(r.json.results[i], one.json, `item ${i} (${subjects[i]})`);
+  }
+  assert.equal(r.json.results[0].live, true);
+  assert.equal(r.json.results[4].certificates.length, 0);
+  assert.equal(r.json.results[5].certificates[0].status, "revoked_spent");
+  assert.deepEqual(r.json.results[6], r.json.results[0]);
+});
+
+test("GET /v1/certificates?subjects= with asset and minTier carries each item's check; voided reads voided", async () => {
+  const sdk = await import("../../../sdk/dist/index.js");
+  const leaked = rand();
+  const holder = rand();
+  await w.rpc.putCertificate({ subject: sdk.walletSubject(holder), asset: 0, tier: 4, expirySlot: 9000, verifier: leaked });
+  await w.rpc.putConfig({ verifier: log.verifierKey, revoked_keys: [leaked, ...Array(7).fill("11111111111111111111111111111111")] });
+  const subjects = [w.whale, w.spent, rand(), holder];
+  const r = await get("certificates", { subjects: subjects.join(","), asset: "SOL", minTier: "4" });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json.results.map((x) => x.check.reason), ["ok", "revoked_spent", "no_certificate", "voided"]);
+  for (let i = 0; i < subjects.length; i++) {
+    clearMemo();
+    const one = await get(`certificates/${subjects[i]}`, { asset: "SOL", minTier: "4" });
+    assert.deepEqual(r.json.results[i], one.json);
+  }
+  assert.ok(r.json.results[0].certificates.every((c) => c.asset === "SOL"));
+});
+
+test("GET /v1/certificates?subjects= validates: empty, too many, unreadable item, list params, minTier without asset", async () => {
+  const bad = async (query, code, status = 400) => {
+    const r = await get("certificates", query);
+    assert.equal(r.status, status, JSON.stringify(query));
+    assert.equal(r.json.error.code, code, JSON.stringify(query));
+    return r;
+  };
+  await bad({ subjects: "" }, "bad_param");
+  await bad({ subjects: `${w.whale},,${w.spent}` }, "bad_param");
+  await bad({ subjects: `${w.whale},` }, "bad_param");
+  await bad({ subjects: Array.from({ length: 51 }, () => "ab".repeat(32)).join(",") }, "too_many_subjects");
+  const ok = await get("certificates", { subjects: Array.from({ length: 50 }, () => rand()).join(",") });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.json.count, 50);
+  const r = await bad({ subjects: `${w.whale},not a subject!` }, "bad_subject");
+  assert.match(r.json.error.message, /subjects\[1\]/);
+  for (const k of ["tier", "status", "kind", "limit", "cursor"]) await bad({ subjects: w.whale, [k]: "1" }, "bad_param");
+  await bad({ subjects: w.whale, minTier: "2" }, "bad_param");
+  await bad({ subjects: w.whale, asset: "DOGE" }, "bad_asset");
+  // the list route without subjects is unchanged
+  const list = await get("certificates", { limit: "2" });
+  assert.equal(list.status, 200);
+  assert.ok(Array.isArray(list.json.certificates));
+});
