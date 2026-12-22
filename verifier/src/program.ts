@@ -189,7 +189,10 @@ export async function makeProgramChain(o: { web3: any; rpcUrl: string; programId
         for (const s0 of sigs) {
           if (s0.err || BigInt(s0.slot) < sinceSlot) continue;
           if (s0.memo && !String(s0.memo).includes(`pof:${reference}`)) continue; // the node's memo summary: skip other quotes cheaply
-          const t: any = await conn.getParsedTransaction(s0.signature, { maxSupportedTransactionVersion: 1, commitment: 'confirmed' });
+          // raw JSON-RPC: mainnet sends v1 transactions and web3.js 1.98's own getParsedTransaction rejects anything above v0
+          const res: any = await (conn as any)._rpcRequest('getTransaction', [s0.signature, { encoding: 'jsonParsed', maxSupportedTransactionVersion: 1, commitment: 'confirmed' }]);
+          if (res?.error) throw new Error(`getTransaction ${s0.signature}: ${res.error.message}`);
+          const t: any = res?.result;
           if (!t?.meta || t.meta.err) continue;
           const all = [...t.transaction.message.instructions, ...(t.meta.innerInstructions || []).flatMap((x: any) => x.instructions)];
           const memo = all.some((ix: any) => (ix.program === 'spl-memo' || String(ix.programId) === 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr') && String(ix.parsed ?? '').trim() === `pof:${reference}`);

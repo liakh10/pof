@@ -1,7 +1,7 @@
 {
   "bundle": "dist/pof-verifier.mjs",
-  "sha256": "1669327c7f333e63d29e959db7a0377ab0c3b9f1e065a99f4837ac329b766091",
-  "bytes": 9817791,
+  "sha256": "ffdbe9d86a3acae6a5424b44cd5a4928e373915234469934dfa55173deb6ddb7",
+  "bytes": 9817960,
   "esbuild": "0.28.2",
   "node": "v20",
   "lockfileSha256": "9430500324f9bc92396bc6a464bf88d994b8840508a04eacd12ce1ee61ed4c3a",
@@ -24,7 +24,7 @@
     "src/locks.ts": "88bad6bda3b7eab1b28e077b1bba116ae6741bd81b628901aef09dcb820098b2",
     "src/log.ts": "b607c8a8a1f2fd0fcb11da5192ba9000032dee09705301ff2aed25d977170971",
     "src/merkle.ts": "d98bfbf65d7590cdf8297760ea0014b5c2c7108fa6ac7fa20969788ca77621e0",
-    "src/program.ts": "50201d51a85e87502e5699ca066e74265e4ccf5cc80bbe780aacdf22b57b86c7",
+    "src/program.ts": "7ba94f42e68df74b0a1d0efe1762b8cca4a4b289515a6e53b75cc4c7ead6fb7f",
     "src/relayer.ts": "20884e919a8a251446adec71ab34afaae35608c78a6a7b7068fa584ede7b864f",
     "src/rings.ts": "fac35d20bf363936e72e32c6b665a4cd9f5e002c3491b92a7aa9e38f2de2273e",
     "src/store.ts": "b95cbbadfe71f5e75ac65d657f401f6628d8a297e9e0ec0e4ad6622dfa4bab6e",
