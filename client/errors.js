@@ -9,6 +9,7 @@ const T = {
   DERIVE_REFUSED: ['This wallet cannot make a Rings identity here.', 'Use the POF vault instead: it needs only a plain signature.', false],
   LOW_SOL: ['Not enough SOL in the wallet for this.', 'It needs the amount plus the network fee and, the first time, 0.0006 SOL of rent for the vault record.', false],
   SIMULATION: ['The network refused this transaction before you signed it.', 'Nothing was sent. Try again; if it repeats, the details are in the console.', true],
+  UNSEEN: ['It was sent, but it is not seen on the chain yet.', 'It may still land. Look at your wallet and sync the vault before you sign anything again.', false],
   EXPIRED_TX: ['The network was slow and the transaction expired.', 'Sign it once more.', true],
   // the hasher and the Rings services
   HASHER: ['The Rings hasher did not load.', 'Check the connection and try again (it is 420 KB, loaded once).', true],
@@ -86,7 +87,7 @@ export function explain(e) {
     else if (/not enough in the vault/i.test(msg)) code = 'BELOW_TIER';
   }
   const t = T[code];
-  const out = t ? { code, title: t[0], action: t[1], retry: t[2] } : { code: code || 'UNKNOWN', title: msg.slice(0, 160) || 'Something went wrong.', action: 'Try again.', retry: true };
+  const out = !t && e.human ? { code: code || 'NOT_SENT', title: msg, action: '', retry: false } : t ? { code, title: t[0], action: t[1], retry: t[2] } : { code: code || 'UNKNOWN', title: msg.slice(0, 160) || 'Something went wrong.', action: 'Try again.', retry: true };
   if (code === 'DECLINED') out.silent = true;
   const wait = e.details?.waitSlots ?? e.pick?.waitSlots;
   if (wait) { out.waitSlots = wait; out.action = `Wait about ${Math.max(1, Math.round(wait * 0.4))} s (${wait} slots), then try again.`; }

@@ -72,7 +72,7 @@ function onStatus(ev) {
     'delay:waiting': ['delay', `Random wait: ${num(ev.remainingSlots)} of ${num(ev.totalSlots)} slots left (${span(ev.remainingSlots)}).`], 'delay:done': ['delay', 'Random wait over.', 'ok'],
     'subject:sign': ['subject', 'Sign the subject statement in your wallet. It names this vault, the tier and the payer.'], 'subject:sign-ring': ['subject', 'Sign for your Ring in your wallet.'],
     'attest:send': ['attest', 'The Verifier is checking your notes against the Rings tree.'], 'attest:done': ['attest', `The Verifier signed. Log entry ${ev.logIndex}.`, 'ok'], 'attest:refused': ['attest', 'The Verifier refused.', 'no'],
-    'relay:pay': ['relay', ev.from === 'vault' ? 'Paying the relayer from the vault key: one transfer with its reference memo.' : 'Approve the relay payment in your wallet: one transfer with its reference memo.'], 'relay:done': ['relay', 'The relayer submitted the certificate.', 'ok'],
+    'relay:pay': ['relay', ev.from === 'vault' ? `Paying the relayer ${ev.lamports ? fmtUnits(ev.lamports, 0) + ' SOL ' : ''}from the vault key: one transfer with its reference memo.` : `Approve the relay payment${ev.lamports ? ' of ' + fmtUnits(ev.lamports, 0) + ' SOL' : ''} in your wallet: one transfer with its reference memo.`], 'relay:done': ['relay', 'The relayer submitted the certificate.', 'ok'],
     'relay:off': ['relay', 'The relayer is off: your wallet pays.', 'no'], 'credits:claimed': ['credits', `Relay credits added: ${ev.credited ?? ''}.`, 'ok'],
   };
   const t = T[`${s}:${p}`];

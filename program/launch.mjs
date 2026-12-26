@@ -144,7 +144,8 @@ function push(files, message) {
   // an empty commit when nothing changed: production redeploys
   const c = dirty ? git('commit', '-m', message, ...files) : git('commit', '--allow-empty', '-m', message);
   const p = git('push', 'origin', 'HEAD');
-  console.log(c.status === 0 && p.status === 0 ? `  pushed: ${message}` : `  git: ${(c.stderr + p.stderr).trim().slice(0, 200)}`);
+  if (c.status !== 0 || p.status !== 0) { console.log(`\n  STOPPED: NOT pushed (${message}), the site has not changed: ${(c.stderr + p.stderr).trim().slice(0, 200)}. Push it by hand (git -C ${SITE} push origin HEAD), then run the same command again.\n`); process.exit(1); }
+  console.log(`  pushed: ${message}`);
 }
 
 /* 1. the programs and init_config */

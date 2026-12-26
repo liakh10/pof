@@ -58,12 +58,14 @@ export function certPath(c) {
   return `/c/${c.subjectHash}`;
 }
 
-export function toast(text) {
+export function toast(text, ms = 2200) {
   let t = document.querySelector('.toast');
   if (!t) { t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
   t.textContent = text; t.classList.add('on');
-  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 2200);
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), ms);
 }
+/* what the trial run showed before the wallet opens, and how an earlier transaction ended (client/wallet.js) */
+if (typeof document !== 'undefined') addEventListener('wallet:notice', e => toast(e.detail, 9000));
 export async function copy(text, label = 'Copied') {
   try { await navigator.clipboard.writeText(text); toast(label); }
   catch {

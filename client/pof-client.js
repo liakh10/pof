@@ -212,7 +212,7 @@ export async function createPofClient(opts = {}) {
     }
     const ix = await S.depositInstruction({ tree: cfg.tree, depositor, deposits: [{ asset: depositAsset, viewTag: C.b58decode(id.owner, 32), recipientOwnerHash: id.ownerHash, amount: amt }] });
     status('shield', { phase: 'sign', asset, amount: String(amt) });
-    const r = await W.send([W.toWeb3(ix)]);
+    const r = await W.send([W.toWeb3(ix)], { least: (asset === 0 ? -Number(amt) : 0) - 5_000_000 });
     status('shield', { phase: 'sent', signature: r.signature });
     const done = await r.wait();
     status('shield', { phase: 'done', signature: r.signature, slot: String(done.slot) });
@@ -543,7 +543,7 @@ export async function createPofClient(opts = {}) {
   async function fundVault(lamports = 5_000_000) {
     const { SystemProgram, PublicKey } = await import('./dist/web3.js');
     const ix = SystemProgram.transfer({ fromPubkey: new PublicKey(W.state().address), toPubkey: new PublicKey(who('vault').owner), lamports });
-    const r = await W.send([ix]); return r.wait();
+    const r = await W.send([ix], { least: -lamports - 1_000_000 }); return r.wait();
   }
   /* one spend from the vault through the attested prover: a withdrawal to a public address, or a private transfer to a
      registered Rings address (amount and recipient hidden by the proof). The vault key signs in the page and pays the fee. */
@@ -566,11 +566,11 @@ export async function createPofClient(opts = {}) {
     const signature = await rpc('sendTransaction', [wire, { encoding: 'base64', preflightCommitment: 'confirmed' }]);
     status(kind, { phase: 'sent', signature });
     for (let i = 0; i < 90; i++) {
-      const st = (await rpc('getSignatureStatuses', [[signature]])).value[0];
+      const st = (await rpc('getSignatureStatuses', [[signature]]).catch(() => ({ value: [null] }))).value[0]; // an unread status is not an answer
       if (st && (st.confirmationStatus === 'confirmed' || st.confirmationStatus === 'finalized')) { if (st.err) throw Error(`the ${kind} failed on chain: ` + JSON.stringify(st.err)); status(kind, { phase: 'done', signature }); return { signature, slot: BigInt(st.slot) }; }
       await new Promise(r => setTimeout(r, 1000));
     }
-    throw Error(`the ${kind} was not confirmed in time`);
+    throw Object.assign(Error(`the ${kind} was sent and is not seen on the chain yet`), { code: 'UNSEEN', state: 'unseen', signature });
   }
   async function withdraw({ asset = 0, amount, to, from = 'vault' }) {
     if (from !== 'vault') throw Error("withdraw signs with the vault key in this page; the wallet's own Ring withdraws in the wallet");
@@ -730,9 +730,11 @@ export async function createPofClient(opts = {}) {
      pays it. From the vault's public SOL by default (signed by the vault key in the page; fundVault tops it up), or from
      the wallet with allowWalletPayer. */
   const MEMO = 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr';
+  const RELAY_MAX = 50_000_000n; // the protocol fee, the certificate rent and the network fee are far below it
   async function payRelay(quote, { allowWalletPayer }) {
     const lamports = BigInt(quote.lamports);
     if (lamports === 0n) return null;
+    if (lamports > RELAY_MAX) throw Object.assign(Error(`the relayer asks ${C.formatUnits(lamports, 9)} SOL, more than a certificate can cost`), { code: 'BAD_QUOTE' });
     if (!quote.reference || quote.memo !== `pof:${quote.reference}`) throw Object.assign(Error('the relayer quote carries no payment reference'), { code: 'BAD_QUOTE' });
     const { SystemProgram, PublicKey, Transaction, TransactionInstruction, Buffer } = await import('./dist/web3.js');
     const memo = new TransactionInstruction({ programId: new PublicKey(MEMO), keys: [], data: Buffer.from(quote.memo, 'utf8') });
@@ -750,6 +752,7 @@ export async function createPofClient(opts = {}) {
     tx.add(SystemProgram.transfer({ fromPubkey: new PublicKey(id.owner), toPubkey: new PublicKey(quote.payTo), lamports: Number(lamports) }), memo);
     tx.addSignature(new PublicKey(id.owner), Buffer.from(id.signing.sign(new Uint8Array(tx.serializeMessage()))));
     const raw = tx.serialize();
+    if (W.sendOwn) { const r = await W.sendOwn(raw, id.owner, lastValidBlockHeight); await r.wait(); return r.signature; }
     const signature = await rpc('sendTransaction', [Buffer.from(raw).toString('base64'), { encoding: 'base64', preflightCommitment: 'confirmed' }]);
     for (let i = 0; i < 60; i++) {
       const st = (await rpc('getSignatureStatuses', [[signature]])).value[0];

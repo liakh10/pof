@@ -5,7 +5,8 @@
 import { PublicKey, Transaction, TransactionInstruction, ComputeBudgetProgram, Buffer, VersionedTransaction, TransactionMessage } from './dist/web3.js';
 let CHAIN = 'solana:mainnet';
 export const setChain = c => { CHAIN = c; };
-import { rpc, b64 } from './chain.js';
+import { rpc } from './chain.js';
+import { makeSender } from './sending.js';
 
 const found = new Map();
 function register(w) { if (w && w.name && w.accounts && w.features && w.features['solana:signAndSendTransaction'] || (w && w.features && w.features['solana:signTransaction'])) found.set(w.name, w); }
@@ -124,7 +125,9 @@ export async function connect(id) {
   try { localStorage.setItem(KEY, w.id); } catch {}
   emit(); return state();
 }
+let looked = false;
 export async function restore() {
+  if (!looked) { looked = true; setTimeout(() => sender.resume().catch(() => {}), 1200); } // what became of a transaction the last page sent
   let id = null; try { id = localStorage.getItem(KEY); } catch {}
   if (!id) return state();
   await new Promise(r => setTimeout(r, 300));
@@ -157,60 +160,49 @@ export const signText = text => signBytes(new TextEncoder().encode(text), 'utf8'
    as a web3.js instruction */
 export const toWeb3 = ix => new TransactionInstruction({ programId: new PublicKey(ix.programAddress), keys: ix.accounts.map(a => ({ pubkey: new PublicKey(a.address), isSigner: a.role >= 2, isWritable: (a.role & 1) === 1 })), data: Buffer.from(ix.data) });
 
-/* build a legacy transaction (every wallet signs these), simulate it, have the wallet sign it as fee payer, add the
-   signatures of keys this page holds (a vault key: { publicKey, sign(message) => 64 bytes }), check it, send it, wait */
-export async function send(instructions, { cosigners = [], units = 0, price = 0 } = {}) {
-  const payer = me();
-  const { blockhash, lastValidBlockHeight } = await rpc('getLatestBlockhash', [{ commitment: 'confirmed' }]).then(r => r.value);
-  const build = (cu, p) => { const tx = new Transaction({ feePayer: payer, blockhash, lastValidBlockHeight }); tx.add(ComputeBudgetProgram.setComputeUnitLimit({ units: cu })); if (p) tx.add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: p })); for (const ix of instructions) tx.add(ix); return tx; };
-  const sim = await rpc('simulateTransaction', [b64(build(1_400_000, 0).serialize({ requireAllSignatures: false, verifySignatures: false })), { encoding: 'base64', commitment: 'confirmed', sigVerify: false, replaceRecentBlockhash: true }]);
-  if (sim.value.err) { const e = Error('simulation failed: ' + JSON.stringify(sim.value.err)); e.logs = sim.value.logs; throw e; }
-  const used = Number(sim.value.unitsConsumed) || 0;
-  const tx = build(units || Math.min(1_400_000, Math.max(20_000, Math.ceil(used * 1.25))), price);
-  let signed;
-  try {
-    if (W.kind === 'injected') signed = await W.provider.signTransaction(tx);
-    else { const r = await W.std.features['solana:signTransaction'].signTransaction({ account: W.std.accounts[0], chain: CHAIN, transaction: tx.serialize({ requireAllSignatures: false, verifySignatures: false }) }); signed = Transaction.from(r[0].signedTransaction); }
-  } catch (e) { throw quietRefusal(e); }
-  if (!(signed instanceof Transaction)) signed = Transaction.from(signed.serialize({ requireAllSignatures: false, verifySignatures: false }));
-  const message = signed.serializeMessage();
-  for (const s of cosigners) signed.addSignature(new PublicKey(s.publicKey), Buffer.from(await s.sign(message)));
-  const raw = b64(signed.serialize());
-  const signature = await rpc('sendTransaction', [raw, { encoding: 'base64', preflightCommitment: 'confirmed', maxRetries: 5 }]);
-  return { signature, wait: () => confirm(signature, lastValidBlockHeight, raw) };
+/* ---- sending (sending.js): the exact bytes are tried before the wallet opens, the wallet only signs, what it returns is
+   compared with what was tried, the signature is kept before the bytes leave, and the next press looks where they went */
+const notice = text => { try { dispatchEvent(new CustomEvent('wallet:notice', { detail: text })); } catch {} };
+let size = 0, cosign = []; // keys this page holds for the transaction being signed: a vault key, { publicKey, sign(message) => 64 bytes }
+async function signAll(txs) {
+  const back = [];
+  for (const t of txs) {
+    let bytes;
+    if (W.kind === 'injected') bytes = (await W.provider.signTransaction(t.version === 'legacy' ? Transaction.from(t.serialize()) : t)).serialize({ requireAllSignatures: false, verifySignatures: false });
+    else {
+      const f = W.std.features['solana:signTransaction'];
+      if (!f) throw Object.assign(Error('This wallet cannot sign without sending by itself. Use another one.'), { state: 'unsent', human: true });
+      bytes = (await f.signTransaction({ account: W.std.accounts.find(a => a.address === W.address) || W.std.accounts[0], chain: CHAIN, transaction: t.serialize() }))[0].signedTransaction;
+    }
+    const signed = VersionedTransaction.deserialize(Uint8Array.from(bytes));
+    for (const s of cosign) signed.addSignature(new PublicKey(s.publicKey), Uint8Array.from(await s.sign(signed.message.serialize())));
+    back.push(signed.serialize()); size = back[back.length - 1].length;
+  }
+  return back;
 }
+const sender = makeSender({ web3: { VersionedTransaction, TransactionMessage }, rpc, me, signAll, key: KEY + ':sent', notice });
+/* LIVE in config.js is the last step of the launch: until then no wallet opens for money on the public site */
+const LOCAL = typeof location === 'undefined' || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+const budget = (ixs, units, price) => [ComputeBudgetProgram.setComputeUnitLimit({ units }), ...(price ? [ComputeBudgetProgram.setComputeUnitPrice({ microLamports: price })] : []), ...ixs];
+async function go(instructions, { cosigners = [], units = 0, price = 0, least, ...how }) {
+  if (!LOCAL && !(globalThis.POF && globalThis.POF.LIVE === true)) throw Object.assign(Error('This opens when the launch has finished. Nothing was signed.'), { state: 'unsent', human: true });
+  cosign = cosigners;
+  let r;
+  try { r = await sender.run(instructions, { ...how, price, budget, units, least }); }
+  catch (e) { throw named(e); }
+  finally { cosign = []; }
+  return { signature: r.signature, size, wait: () => r.wait().then(s => ({ signature: r.signature, slot: BigInt(s.slot) }), e => { throw named(e); }) };
+}
+const named = e => { if (e && e.state === 'declined') return Object.assign(e, { code: 'DECLINED', silent: true, declined: true }); if (e && e.state === 'unseen') return Object.assign(e, { code: 'UNSEEN' }); return e; };
+/* a legacy transaction, every wallet signs these. least: lamports the wallet may change by at the least, negative when paying */
+export const send = (instructions, opts = {}) => go(instructions, { ...opts, legacy: true });
 /* the same with a version 0 message over address lookup tables ({ key, state: { addresses } }), for a transaction that does
    not fit a legacy message (zk-flow.js: certify_zk with 4 notes). Wallets that sign only legacy messages refuse it. */
-export async function sendVersioned(instructions, { cosigners = [], lookupTables = [], units = 0 } = {}) {
-  const payer = me();
-  const { blockhash, lastValidBlockHeight } = await rpc('getLatestBlockhash', [{ commitment: 'confirmed' }]).then(r => r.value);
-  const build = cu => new VersionedTransaction(new TransactionMessage({ payerKey: payer, recentBlockhash: blockhash, instructions: [ComputeBudgetProgram.setComputeUnitLimit({ units: cu }), ...instructions] }).compileToV0Message(lookupTables));
-  const sim = await rpc('simulateTransaction', [b64(build(1_400_000).serialize()), { encoding: 'base64', commitment: 'confirmed', sigVerify: false, replaceRecentBlockhash: true }]);
-  if (sim.value.err) { const e = Error('simulation failed: ' + JSON.stringify(sim.value.err)); e.logs = sim.value.logs; throw e; }
-  const tx = build(units || Math.min(1_400_000, Math.max(20_000, Math.ceil((Number(sim.value.unitsConsumed) || 0) * 1.25))));
-  let signed;
-  try {
-    if (W.kind === 'injected') signed = await W.provider.signTransaction(tx);
-    else { const r = await W.std.features['solana:signTransaction'].signTransaction({ account: W.std.accounts[0], chain: CHAIN, transaction: tx.serialize() }); signed = VersionedTransaction.deserialize(r[0].signedTransaction); }
-  } catch (e) { throw quietRefusal(e); }
-  if (!(signed instanceof VersionedTransaction)) signed = VersionedTransaction.deserialize(signed.serialize());
-  const message = signed.message.serialize();
-  for (const s of cosigners) signed.addSignature(new PublicKey(s.publicKey), await s.sign(message));
-  const bytes = signed.serialize();
-  const raw = b64(bytes);
-  const signature = await rpc('sendTransaction', [raw, { encoding: 'base64', preflightCommitment: 'confirmed', maxRetries: 5 }]);
-  return { signature, size: bytes.length, wait: () => confirm(signature, lastValidBlockHeight, raw) };
-}
-export async function confirm(signature, lastValidBlockHeight, raw) {
-  const resend = raw ? setInterval(() => rpc('sendTransaction', [raw, { encoding: 'base64', skipPreflight: true, maxRetries: 0 }]).catch(() => {}), 2000) : 0;
-  try {
-    for (let i = 0; i < 100; i++) {
-      const s = (await rpc('getSignatureStatuses', [[signature]]).catch(() => ({ value: [null] }))).value[0];
-      if (s && (s.confirmationStatus === 'confirmed' || s.confirmationStatus === 'finalized')) { if (s.err) throw Error('the transaction failed on chain: ' + JSON.stringify(s.err)); return { signature, slot: BigInt(s.slot) }; }
-      if (lastValidBlockHeight && i % 5 === 4) { const h = await rpc('getBlockHeight', [{ commitment: 'confirmed' }]).catch(() => 0); if (h > lastValidBlockHeight) throw Object.assign(Error('the transaction expired before it was confirmed'), { expired: true }); }
-      await new Promise(r => setTimeout(r, 1200));
-    }
-    throw Error('the transaction was not confirmed in time');
-  } finally { clearInterval(resend); }
+export const sendVersioned = (instructions, { lookupTables = [], ...opts } = {}) => go(instructions, { ...opts, tables: lookupTables });
+/* a transaction signed and paid by a key this page holds (the vault key): the same trial, note and look */
+export async function sendOwn(bytes, payer, lastValidBlockHeight) {
+  await sender.earlier(payer);
+  await sender.trial(bytes, new PublicKey(payer), 'the trial run', true);
+  return sender.release(VersionedTransaction.deserialize(Uint8Array.from(bytes)), payer, lastValidBlockHeight, 'vault');
 }
 export { PublicKey };
