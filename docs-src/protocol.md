@@ -35,7 +35,7 @@ The client can also use the wallet's own ring (the Rings derivation signature, R
 main ring's `nk`; the vault is the default.
 
 The vault is registered once in the Rings User Registry (record PDA `["zolana/registry/v0", owner]`, 100 bytes, rent
-0.00115824 SOL). The wallet pays; the vault key co-signs. The record publishes the vault's nullifier public key
+0.0005871 SOL). The wallet pays; the vault key co-signs. The record publishes the vault's nullifier public key
 `npk = Poseidon(nk)` and its viewing public key.
 
 Funds enter the vault with a proofless Rings deposit from the wallet. **The deposit is public**: the depositing wallet, the

@@ -47,9 +47,9 @@ tells you what it is about to do before your wallet asks.</p>
 secret of your main ring away from the Verifier; it does not hide that the vault belongs to your wallet.</p>
 <h2 id="what-you-need">What you need<a class="anchor" href="#what-you-need" aria-label="Link to this section">#</a></h2>
 <ul><li>A Solana wallet in the browser, with SOL for:
-<ul><li>the amount you want to certify (for USDC: the USDC, plus a little SOL for fees);</li><li>network fees for a few transactions;</li><li>the vault's registry record, once: <strong>0.00116 SOL</strong> of rent;</li><li>for a wallet certificate: the protocol fee (<strong>0.01 SOL</strong> at launch, none if the wallet holds 1,000,000 $POF) and the
-certificate's rent (about 0.005 SOL, returned when the certificate expires);</li><li>for an X handle or a badge: the relayer's fee instead, paid from the vault (step 6), and a little SOL for the vault
-key's own transaction fees (the page proposes 0.005 SOL; each spend from the vault also leaves 0.00070612 SOL of rent
+<ul><li>the amount you want to certify (for USDC: the USDC, plus a little SOL for fees);</li><li>network fees for a few transactions;</li><li>the vault's registry record, once: <strong>0.0006 SOL</strong> of rent;</li><li>for a wallet certificate: the protocol fee (<strong>0.01 SOL</strong> at launch, none if the wallet holds 1,000,000 $POF) and the
+certificate's rent (about 0.0019 SOL, returned when the certificate expires);</li><li>for an X handle or a badge: the relayer's fee instead, paid from the vault (step 6), and a little SOL for the vault
+key's own transaction fees (the page proposes 0.005 SOL; each spend from the vault also leaves 0.00036 SOL of rent
 in the Rings program).</li></ul></li><li>A place to keep a backup file (step 7).</li></ul>
 <h2 id="step-1-connect">Step 1. Connect<a class="anchor" href="#step-1-connect" aria-label="Link to this section">#</a></h2>
 <p>Open <code>/get</code> and connect your wallet. The page lists the wallets it finds in this browser. If it says
@@ -76,7 +76,7 @@ without it.</p>
 the one you made the vault with: switch back, or import your backup.</p>
 <h2 id="step-3-register-the-vault">Step 3. Register the vault<a class="anchor" href="#step-3-register-the-vault" aria-label="Link to this section">#</a></h2>
 <p>One transaction, once: it writes the vault's public record in the Privacy Rings registry. Your wallet pays the
-<strong>0.00116 SOL</strong> rent and the fee; the vault key co-signs in the page.</p>
+<strong>0.0006 SOL</strong> rent and the fee; the vault key co-signs in the page.</p>
 <p>This transaction is public, and it shows that your wallet registered this vault. That is expected; see
 <a href="/docs/privacy">Privacy guidance</a>.</p>
 <h2 id="step-4-shield-into-the-vault-then-wait">Step 4. Shield into the vault, then wait<a class="anchor" href="#step-4-shield-into-the-vault-then-wait" aria-label="Link to this section">#</a></h2>
@@ -128,7 +128,7 @@ the vault message again with the same wallet.</li><li>If your vault key is rando
   <div class="foot-grid">
     <div class="foot-lead">
       <p class="foot-claim">Post proof,<br>not wallet.</p>
-      <div class="ca" data-ca></div>
+      <div class="ca" data-ca><span class="ca-label">CA</span><span class="ca-value">SOON</span></div>
       <div class="foot-links" data-token-links></div>
     </div>
     <div class="foot-col"><h2>Protocol</h2><ul><li><a href="/docs">The paper</a></li><li><a href="/docs/trust">Trust points</a></li><li><a href="/docs/threat-model">Threat model</a></li><li><a href="/docs/privacy">Privacy</a></li><li><a href="/docs/revocation">Revocation</a></li><li><a href="/docs/fees">Fees</a></li></ul></div><div class="foot-col"><h2>Check</h2><ul><li><a href="/verify">Verify a subject</a></li><li><a href="/log">Transparency log</a></li><li><a href="/rooms">Rooms</a></li><li><a href="/status">Status</a></li></ul></div><div class="foot-col"><h2>Build</h2><ul><li><a href="/developers">Developers</a></li><li><a href="/developers#http-api">HTTP API</a></li><li><a href="/developers#the-sdk">SDK</a></li><li><a href="/v1/openapi.json">OpenAPI</a></li></ul></div><div class="foot-col"><h2>Record</h2><ul><li><a href="/changelog">Changelog</a></li><li><a href="/reports">Test reports</a></li><li><a href="/docs/glossary">Glossary</a></li><li><a href="https://github.com/liakh10/pof" rel="noopener" target="_blank">Source code</a></li></ul></div>
@@ -136,7 +136,7 @@ the vault message again with the same wallet.</li><li>If your vault key is rando
   <dl class="foot-facts">
     <div><dt>Program</dt><dd><a class="mono" href="https://solscan.io/account/pofP4QRRDXnmDN9CNYiAGHfwMEgM7sLWhVcUMpsbynT" rel="noopener" target="_blank">pofP4QRRDXnmDN9CNYiAGHfwMEgM7sLWhVcUMpsbynT</a></dd></div>
     <div><dt>Gate program</dt><dd><a class="mono" href="https://solscan.io/account/gatSToJMD8ZPLa85fKj6seYHUtYx4ah3ptZvLkisLPU" rel="noopener" target="_blank">gatSToJMD8ZPLa85fKj6seYHUtYx4ah3ptZvLkisLPU</a></dd></div>
-    <div><dt>Verifier bundle sha256</dt><dd class="mono">ffdbe9d86a3acae6a5424b44cd5a4928e373915234469934dfa55173deb6ddb7</dd></div>
+    <div><dt>Verifier bundle sha256</dt><dd class="mono">1d1c75330aa199ec85b4e6ad8fb35ba2d78c938b9786d5f675ccc02b3706b62a</dd></div>
   </dl>
   <p class="foot-note">Built on Helius Privacy Rings. A certificate proves a minimum, never an amount, and it is only as private as the subject you choose.</p>
 </footer>

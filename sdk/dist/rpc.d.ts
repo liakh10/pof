@@ -72,6 +72,12 @@ export declare class Rpc implements RpcLike {
         slot: number;
         accounts: (AccountData | null)[];
     }>;
+    /** when the node said it does not serve getProgramAccountsV2: not asked again until then */
+    private noV2Until;
+    /** Every account of a program that matches the filters, complete or an error: a list cut short is never returned as whole.
+     *  Asks the paged getProgramAccountsV2 first and the old getProgramAccounts only when the node does not serve V2
+     *  (Agave 5.0 drops the old name; an indexer keeps it). */
+    private scan;
     getProgramAccountsWithSlot(programId: string, filters: MemcmpFilter[]): Promise<{
         slot: number;
         accounts: AccountData[];

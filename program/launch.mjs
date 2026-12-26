@@ -8,10 +8,10 @@
         and relayer.json, made by verifier/scripts/keys.mjs; or --verifier / --relayer); this wallet must be the upgrade authority of
         both and the config's admin. The launch parameters are in the program (fee 0.01 SOL, validity 216,000 slots (about a day), rotation
         delay 216,000 slots). Nothing is certified by the dev
-     2. the coin's address first: a mint key ending in "pump" (made once into --mint-key, or taken from there), or the owner's own CA
-        (in config.js or --ca): CA, PROGRAM and GATE into config.js, coin.json written, pushed, the live site checked until it shows the CA
-     3. the root coin on pump.fun (NAME and TICKER from config.js): a plain create_v2 from this wallet, 100% of its creator fees to this
-        wallet, no fee sharing, no buy unless --buy <SOL>; with the owner's own CA the script waits for his create and checks its creator;
+     2. the coin's address first: the owner's own CA (in config.js or --ca; without it nothing starts. Only the local rehearsal makes
+        a mint key): CA, PROGRAM and GATE into config.js, coin.json written, pushed, the live site checked until it shows the CA
+     3. waits, without a time limit, until the owner has created the coin on pump.fun from this wallet, and checks its creator (the
+        local rehearsal creates it with a plain create_v2);
         START (the create's block time, unix seconds) into config.js in both cases
      4. set_roles(root mint): a payer holding 1,000,000 of it pays no certify or renew fee
      5. the site's lookup table (both programs, the config, the treasury, the Rings program and tree 0, the instructions sysvar, the
@@ -22,7 +22,7 @@
      6. LIVE: true pushed; a commit is pushed even when nothing changed, so production always redeploys
    Nothing optional is spent: no dev buy, no certificate, no room from the dev.
 
-     node program/launch.mjs --keypair ~/keys/pof-dev.json [--mint-key ~/keys/pof-mint.json] [--ca <CA>] [--buy 0]
+     node program/launch.mjs --keypair ~/keys/pof-dev.json [--ca <CA>]
      node program/launch.mjs --dry --as <dev pubkey>        what it would do, nothing sent
      --url http://127.0.0.1:50899 [--config <file>] [--host http://127.0.0.1:<port>] [--verifier <pubkey>] [--relayer <pubkey>] is a
      rehearsal on the local clone: nothing pushed, Vercel untouched.
@@ -84,6 +84,16 @@ let signer = null, dev;
 const devFile = home(flag('keypair', '~/keys/pof-dev.json'));
 if (DRY) dev = new PublicKey(flag('as'));
 else { try { signer = loadKey(devFile); } catch { console.log('\n  could not read the dev key file (pass --keypair)\n'); process.exit(1); } dev = signer.publicKey; }
+
+/* The coin is created by the owner, never here (owner's rule, 2026-12-25). On mainnet nothing starts, no cron, no deploy, no spend,
+   until their CA is in config.js (or --ca). Only the local rehearsal makes a coin of its own. */
+const isAddr = v => { try { return new PublicKey(v).toBytes().length === 32; } catch { return false; } };
+const givenCa = flag('ca', '') || cfgField('CA');
+if (!LOCAL && !isAddr(givenCa)) { console.log(`\n  STOPPED: no CA in config.js${givenCa && givenCa !== 'SOON' ? ' (what is there is not an address)' : ''}. The coin is created by its owner on pump.fun: put the address the create form gives into config.js, then run the same command again. Nothing was sent.\n`); process.exit(1); }
+if (!LOCAL) {
+  const c = await conn.getAccountInfo(P.bondingCurvePda(new PublicKey(givenCa)), 'confirmed');
+  if (c && !new PublicKey(c.data.subarray(49, 81)).equals(dev)) { console.log(`\n  STOPPED: ${givenCa} already exists on pump.fun and its creator is not this wallet. Nothing was sent.\n`); process.exit(1); }
+}
 
 // launch step 0: crons parked until launch (vercel.crons.json) go back into vercel.json, pushed and deployed before anything else
 // POF parks its crons as { note, crons: [{ path, schedule, owner, what }] }; Vercel takes { path, schedule } only, restoreCrons a list
@@ -181,7 +191,8 @@ const mintFile = home(flag('mint-key', LOCAL ? path.join(here, 'test/.run/root-m
 let mintKp = null, MINT;
 // the owner's own CA (the address pump.fun's create form offers): in config.js before this run, or --ca; then no key is ground here and
 // the coin is created by him on pump.fun from this same wallet
-const ownCa = flag('ca', !fs.existsSync(mintFile) && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(field('CA')) ? field('CA') : '');
+const ownCa = !LOCAL ? givenCa : flag('ca', !fs.existsSync(mintFile) && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(field('CA')) ? field('CA') : '');
+if (rootSet && !LOCAL && h.root_mint !== givenCa) { console.log(`  STOPPED: the program already names the coin ${h.root_mint}, config.js says ${givenCa}\n`); process.exit(1); }
 if (rootSet) MINT = new PublicKey(h.root_mint);
 else if (ownCa) MINT = new PublicKey(ownCa);
 else if (DRY && !fs.existsSync(mintFile)) MINT = Keypair.generate().publicKey;
@@ -267,8 +278,9 @@ const uri = (() => { try { const w = JSON.parse(fs.readFileSync(coinFile, 'utf8'
 
 /* 3. the root coin, a plain create: its creator fees are this wallet's (no fee sharing for the main coin) */
 if (!(await conn.getAccountInfo(curveOf(MINT)))) {
-  if (DRY) console.log(`  $${TICKER}: would be created by ${dev.toBase58().slice(0, 6)}…, creator fees 100% to it${BUY ? `, first buy ${BUY / LAMPORTS_PER_SOL} SOL` : ''}`);
-  else if (!mintKp) {
+  if (DRY && !LOCAL) console.log(`  $${TICKER}: would wait for the owner to create it on pump.fun from ${dev.toBase58().slice(0, 6)}…`);
+  else if (DRY) console.log(`  $${TICKER}: would be created by ${dev.toBase58().slice(0, 6)}…, creator fees 100% to it${BUY ? `, first buy ${BUY / LAMPORTS_PER_SOL} SOL` : ''}`);
+  else if (!mintKp || !LOCAL) {
     console.log(`  ${t()}  waiting for ${MINT.toBase58()} to be created on pump.fun from ${dev.toBase58()}… (a plain create: name ${NAME}, ticker ${TICKER}, no fee sharing)`);
     while (!(await conn.getAccountInfo(curveOf(MINT)).catch(() => null))) await sleep(4000);
     console.log(`  ${t()}  $${TICKER} is on pump.fun`);

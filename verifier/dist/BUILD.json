@@ -1,7 +1,7 @@
 {
   "bundle": "dist/pof-verifier.mjs",
-  "sha256": "ffdbe9d86a3acae6a5424b44cd5a4928e373915234469934dfa55173deb6ddb7",
-  "bytes": 9817960,
+  "sha256": "1d1c75330aa199ec85b4e6ad8fb35ba2d78c938b9786d5f675ccc02b3706b62a",
+  "bytes": 9817982,
   "esbuild": "0.28.2",
   "node": "v20",
   "lockfileSha256": "9430500324f9bc92396bc6a464bf88d994b8840508a04eacd12ce1ee61ed4c3a",
@@ -10,7 +10,7 @@
     "keepers.json": "87d47adf404f6e6f8294ae086cfe045c692a85159c0d808828249bb9f820dec6",
     "lib/blind.mjs": "ad215c29e351d5cf336eb83ecce39603497cd7348aab0b012487d48d2246659c",
     "lib/credit-pins.json": "2a59c8f3a8d3250eb273c4f0b3717a3dc98750b1253e5a76890aaefc8eb41b74",
-    "src/app.ts": "4dc57e9f5cd29887a7ca90ab655ba85c0082b5165c3133230077583fb001e3e1",
+    "src/app.ts": "95d3a3a968772c213be05551d36c8021024c0c119babd9178e7e1ee420cbdd27",
     "src/chain.ts": "845b4553c61e3b8aa9994d1535fe42fad86fd1d0cd600485695691a8cce9f42d",
     "src/codec.ts": "3d380b86222ce55d20c0335da50a9b67afa6b85428070a38174fa3e8e94200c4",
     "src/contract.ts": "bb559b726866188971e71a5ed3a0c828866f6ad02dece69334e95639c80d323b",

@@ -40,7 +40,7 @@
     <p class="kicker">What a certificate costs, where the fee goes, who pays nothing, and what comes back.</p>
     <h1 id="fees-and-the-pof-holder-rule">Fees and the $POF holder rule</h1>
 <h2 id="what-a-certificate-costs">What a certificate costs<a class="anchor" href="#what-a-certificate-costs" aria-label="Link to this section">#</a></h2>
-<div class="table"><table><thead><tr><th>item</th><th>amount</th><th>goes to</th><th>comes back</th></tr></thead><tbody><tr><td>Protocol fee, per <code>certify</code> and per <code>renew</code></td><td><code>fee_lamports</code> in Config: 10,000,000 lamports (0.01 SOL) at launch</td><td>the Treasury PDA <code>[&quot;treasury&quot;]</code></td><td>no</td></tr><tr><td>Certificate account rent</td><td>the rent-exempt minimum for the account (about 0.005 SOL)</td><td>held in the certificate account</td><td>yes, to the payer, at <code>expire</code></td></tr><tr><td>Network fee</td><td>the transaction's signature and priority fee</td><td>validators</td><td>no</td></tr><tr><td>Shielding into the vault, registering the vault</td><td>Rings fees and rent (RINGS.md §6: the registry record is 0.00115824 SOL of rent)</td><td>Rings</td><td>the registry rent stays with the record</td></tr></tbody></table></div>
+<div class="table"><table><thead><tr><th>item</th><th>amount</th><th>goes to</th><th>comes back</th></tr></thead><tbody><tr><td>Protocol fee, per <code>certify</code> and per <code>renew</code></td><td><code>fee_lamports</code> in Config: 10,000,000 lamports (0.01 SOL) at launch</td><td>the Treasury PDA <code>[&quot;treasury&quot;]</code></td><td>no</td></tr><tr><td>Certificate account rent</td><td>the rent-exempt minimum for the account (about 0.0019 SOL)</td><td>held in the certificate account</td><td>yes, to the payer, at <code>expire</code></td></tr><tr><td>Network fee</td><td>the transaction's signature and priority fee</td><td>validators</td><td>no</td></tr><tr><td>Shielding into the vault, registering the vault</td><td>Rings fees and rent (RINGS.md §6: the registry record is 0.0005871 SOL of rent)</td><td>Rings</td><td>the registry rent stays with the record</td></tr></tbody></table></div>
 <p>The admin can change the fee with <code>set_fee</code> or <code>set_params</code>, but never above <strong>250,000,000 lamports (0.25 SOL)</strong>: the cap is
 a constant in the program (<code>FEE_CAP</code>). Every change emits a <code>ConfigSet</code> event.</p>
 <p>Revocation and expiry cost only the network fee of whoever sends them. Joining a Room costs the member account's rent,
@@ -78,7 +78,7 @@ it exists, and not before.</p>
   <div class="foot-grid">
     <div class="foot-lead">
       <p class="foot-claim">Post proof,<br>not wallet.</p>
-      <div class="ca" data-ca></div>
+      <div class="ca" data-ca><span class="ca-label">CA</span><span class="ca-value">SOON</span></div>
       <div class="foot-links" data-token-links></div>
     </div>
     <div class="foot-col"><h2>Protocol</h2><ul><li><a href="/docs">The paper</a></li><li><a href="/docs/trust">Trust points</a></li><li><a href="/docs/threat-model">Threat model</a></li><li><a href="/docs/privacy">Privacy</a></li><li><a href="/docs/revocation">Revocation</a></li><li><a href="/docs/fees">Fees</a></li></ul></div><div class="foot-col"><h2>Check</h2><ul><li><a href="/verify">Verify a subject</a></li><li><a href="/log">Transparency log</a></li><li><a href="/rooms">Rooms</a></li><li><a href="/status">Status</a></li></ul></div><div class="foot-col"><h2>Build</h2><ul><li><a href="/developers">Developers</a></li><li><a href="/developers#http-api">HTTP API</a></li><li><a href="/developers#the-sdk">SDK</a></li><li><a href="/v1/openapi.json">OpenAPI</a></li></ul></div><div class="foot-col"><h2>Record</h2><ul><li><a href="/changelog">Changelog</a></li><li><a href="/reports">Test reports</a></li><li><a href="/docs/glossary">Glossary</a></li><li><a href="https://github.com/liakh10/pof" rel="noopener" target="_blank">Source code</a></li></ul></div>
@@ -86,7 +86,7 @@ it exists, and not before.</p>
   <dl class="foot-facts">
     <div><dt>Program</dt><dd><a class="mono" href="https://solscan.io/account/pofP4QRRDXnmDN9CNYiAGHfwMEgM7sLWhVcUMpsbynT" rel="noopener" target="_blank">pofP4QRRDXnmDN9CNYiAGHfwMEgM7sLWhVcUMpsbynT</a></dd></div>
     <div><dt>Gate program</dt><dd><a class="mono" href="https://solscan.io/account/gatSToJMD8ZPLa85fKj6seYHUtYx4ah3ptZvLkisLPU" rel="noopener" target="_blank">gatSToJMD8ZPLa85fKj6seYHUtYx4ah3ptZvLkisLPU</a></dd></div>
-    <div><dt>Verifier bundle sha256</dt><dd class="mono">ffdbe9d86a3acae6a5424b44cd5a4928e373915234469934dfa55173deb6ddb7</dd></div>
+    <div><dt>Verifier bundle sha256</dt><dd class="mono">1d1c75330aa199ec85b4e6ad8fb35ba2d78c938b9786d5f675ccc02b3706b62a</dd></div>
   </dl>
   <p class="foot-note">Built on Helius Privacy Rings. A certificate proves a minimum, never an amount, and it is only as private as the subject you choose.</p>
 </footer>

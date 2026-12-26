@@ -120,11 +120,12 @@ export function depsFromEnv(env = process.env, origin = "") {
   const rpcUrls = [...new Set(String(env.SOLANA_RPC || env.RPC_URL || "").split(",").map((s) => s.trim()).filter(Boolean))];
   const programId = env.POF_PROGRAM || env.POF_PROGRAM_ID || sdk.POF_PROGRAM_ID;
   const f = globalThis.fetch;
+  const heliusKey = env.HELIUS_API_KEY || String(env.HELIUS_KEYS || "").split(",").map((s) => s.trim()).filter(Boolean)[0] || "";
   return {
     fetch: f,
     rpcUrls,
     programId,
-    indexer: env.HELIUS_API_KEY ? { url: (env.HELIUS_SPR_URL || "https://mainnet.helius-rpc.com/v1/spr").replace(/\/+$/, ""), apiKey: env.HELIUS_API_KEY } : null,
+    indexer: heliusKey ? { url: (env.HELIUS_SPR_URL || "https://mainnet.helius-rpc.com/v1/spr").replace(/\/+$/, ""), apiKey: heliusKey } : null,
     origin: selfOrigin(env, origin),
     keeperLive: env.POF_KEEPER_LIVE === "1",
     internalSecret: env.POF_INTERNAL_SECRET || null,
@@ -181,6 +182,7 @@ async function checkProgram(d, ctx) {
   if (!c) return check("program", "pof program", "unknown", "no RPC configured");
   const cfg = await c.getConfig();
   ctx.config = cfg;
+  ctx.programRead = true;
   if (!cfg) return check("program", "pof program", "unknown", `no Config account for ${d.programId} on this network (not deployed yet)`, { programId: d.programId });
   ctx.slot = Math.max(ctx.slot || 0, cfg.slot);
   const rotation = cfg.nextVerifier && cfg.slot < cfg.nextVerifierSlot ? { nextVerifier: cfg.nextVerifier, inSlots: cfg.nextVerifierSlot - cfg.slot } : null;
@@ -257,6 +259,7 @@ async function checkRelayer(d, ctx) {
   const lamports = Number(result?.value ?? result ?? 0);
   const b = band(lamports, d.limits);
   const m = { band: b.band, range: b.range };
+  if (lamports < d.limits.relayFloorLamports && ctx.config === null && ctx.programRead) return check("relayer", "Relayer balance", "off", "off before launch: it is funded when the program goes live", m);
   if (lamports < d.limits.relayFloorLamports) return check("relayer", "Relayer balance", "down", "below the relayer's floor: relayed certificates wait (holders can still certify from their own wallet)", m);
   if (b.band === "low") return check("relayer", "Relayer balance", "degraded", `the relayer balance is ${b.range}`, m);
   return check("relayer", "Relayer balance", "ok", `the relayer balance is ${b.range}`, m);

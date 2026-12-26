@@ -48,3 +48,40 @@ test("an RPC that refuses the version surfaces as RpcError with its code", async
   const rpc = new Rpc("http://rpc.invalid", { fetch: node({ ...v1, version: 2 }).fetch });
   await assert.rejects(rpc.getTransactionLogs("sig"), (e) => e instanceof RpcError && e.code === -32015);
 });
+
+/* ---------- account lists: the paged V2 name, the old name behind it, and never a short list as a whole one */
+const A = (n) => ({ pubkey: `acc${n}`, account: { owner: "p", lamports: 1, data: ["", "base64"] } });
+function lists(answer) {
+  const seen = [];
+  const fetch = async (_url, init) => {
+    const q = JSON.parse(init.body);
+    seen.push(q.method);
+    const a = answer(q);
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id: q.id, ...a }), { status: a.http ?? 200, headers: { "content-type": "application/json" } });
+  };
+  return { rpc: new Rpc("http://rpc.invalid", { fetch }), seen };
+}
+const page = (accounts, paginationKey, slot) => ({ result: { context: { slot }, value: { accounts, paginationKey } } });
+
+test("an account list is read page by page to the end, without repeats, at the oldest slot", async () => {
+  const { rpc } = lists((q) => (q.params[1].paginationKey ? page([A(2), A(3)], null, 90) : page([A(1), A(2)], "k", 100)));
+  const r = await rpc.getProgramAccountsWithSlot("p", []);
+  assert.deepEqual(r.accounts.map((x) => x.address), ["acc1", "acc2", "acc3"]);
+  assert.equal(r.slot, 90);
+});
+test("a node without V2 is asked by the old name, and V2 is not asked again at once", async () => {
+  const { rpc, seen } = lists((q) => (q.method.endsWith("V2") ? { error: { code: -32601, message: "Method not found" } } : { result: { context: { slot: 7 }, value: [A(1)] } }));
+  assert.equal((await rpc.getProgramAccounts("p", [])).length, 1);
+  assert.equal((await rpc.getProgramAccounts("p", [])).length, 1);
+  assert.deepEqual(seen, ["getProgramAccountsV2", "getProgramAccounts", "getProgramAccounts"]);
+});
+test("refused, busy, cut on page two, or not a list: an error, never an empty list", async () => {
+  for (const answer of [
+    () => ({ error: { code: -32601, message: "Method not found" } }),
+    () => ({ http: 403 }),
+    () => ({ error: { code: -32005, message: "busy" } }),
+    (q) => (q.params[1].paginationKey ? { error: { code: -32000, message: "timed out" } } : page([A(1)], "k", 1)),
+    () => page([A(1)], "same", 1),
+    () => ({ result: null }),
+  ]) await assert.rejects(lists(answer).rpc.getProgramAccounts("p", []));
+});

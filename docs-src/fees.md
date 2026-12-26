@@ -11,9 +11,9 @@ summary: What a certificate costs, where the fee goes, who pays nothing, and wha
 | item | amount | goes to | comes back |
 |---|---|---|---|
 | Protocol fee, per `certify` and per `renew` | `fee_lamports` in Config: 10,000,000 lamports (0.01 SOL) at launch | the Treasury PDA `["treasury"]` | no |
-| Certificate account rent | the rent-exempt minimum for the account (about 0.005 SOL) | held in the certificate account | yes, to the payer, at `expire` |
+| Certificate account rent | the rent-exempt minimum for the account (about 0.0019 SOL) | held in the certificate account | yes, to the payer, at `expire` |
 | Network fee | the transaction's signature and priority fee | validators | no |
-| Shielding into the vault, registering the vault | Rings fees and rent (RINGS.md §6: the registry record is 0.00115824 SOL of rent) | Rings | the registry rent stays with the record |
+| Shielding into the vault, registering the vault | Rings fees and rent (RINGS.md §6: the registry record is 0.0005871 SOL of rent) | Rings | the registry rent stays with the record |
 
 The admin can change the fee with `set_fee` or `set_params`, but never above **250,000,000 lamports (0.25 SOL)**: the cap is
 a constant in the program (`FEE_CAP`). Every change emits a `ConfigSet` event.

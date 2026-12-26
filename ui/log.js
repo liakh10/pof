@@ -10,12 +10,12 @@ const H = (k, v, html = false) => { const el = $(`[data-h="${k}"]`); if (el) el[
 
 async function readHead() {
   head = await src.log.head();
-  keys = await trustedKeys(src);
+  keys = await trustedKeys(src).catch(() => null);   // null: not read
   H('size', num(head.treeSize));
   H('root', head.rootHash);
   const signed = await sdk.verifyTreeHead(head, PROGRAM).catch(() => false);
-  const trusted = keys.some(k => k === head.verifierKey);
-  H('sig', signed && trusted ? 'Valid, trusted key' : signed ? 'Valid, key not in Config' : 'Not valid');
+  const trusted = !!keys && keys.some(k => k === head.verifierKey);
+  H('sig', signed && trusted ? 'Valid, trusted key' : signed ? (keys ? 'Valid, key not in Config' : 'Valid, Config not read') : 'Not valid');
   H('key', short(head.verifierKey, 8));
   // the anchor on chain (anchor_log writes the size and root into the Treasury)
   try {
@@ -116,8 +116,9 @@ document.addEventListener('click', e => { const a = e.target.closest('[data-entr
     if (q !== null && /^\d+$/.test(q)) { $('#entry').value = q; check(Number(q)); }
     else if (head.treeSize) { $('#entry').value = head.treeSize - 1; check(head.treeSize - 1); }
   } catch (e) {
-    H('size', '0'); H('root', 'no head yet'); H('sig', 'No head'); H('anchor', 'Not yet');
+    // not read is not empty: no number and no verdict here, only that nothing was read
+    if (!head) { H('size', 'Not read'); H('root', 'the log did not answer'); H('sig', 'Not read'); H('anchor', 'Not read'); }
     $('[data-recent]').innerHTML = `<tr><td colspan="6" class="quiet">The log did not answer: ${esc(e.message)}</td></tr>`;
-    $('[data-entry-out]').innerHTML = `<div class="empty"><p class="h3">No entries to check yet.</p><p class="quiet">The first entry appears with the first certificate.</p></div>`;
+    $('[data-entry-out]').innerHTML = `<div class="empty"><p class="h3">The log could not be read just now.</p><p class="quiet">This says nothing about what it holds. Reload the page to try again.</p></div>`;
   }
 })();

@@ -64,5 +64,5 @@ document.addEventListener('click', async e => {
   src = await source();
   if (!addr) { $('[data-r-title]').textContent = 'Name a room'; return; }
   try { draw(await src.room(addr)); setInterval(async () => { if (!document.hidden) try { draw(await src.room(addr)); } catch {} }, 10000); }
-  catch (e) { $('[data-r-title]').textContent = 'No room here'; $('[data-r-lead]').textContent = e.message; $('[data-join]').hidden = true; }
+  catch (e) { const none = e.status === 404 || e.status === 400; $('[data-r-title]').textContent = none ? 'No room here' : 'Room not read'; $('[data-r-lead]').textContent = none ? e.message : `The room could not be read just now, which says nothing about it. ${e.message}`; $('[data-join]').hidden = true; }
 })();

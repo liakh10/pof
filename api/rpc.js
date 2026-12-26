@@ -13,8 +13,8 @@ export const READ = new Set([
   "getFeeForMessage", "getRecentPrioritizationFees", "getTokenAccountBalance", "getTokenAccountsByOwner", "isBlockhashValid",
 ]);
 export const WRITE = new Set(["simulateTransaction", "sendTransaction"]);
-const GPA = "getProgramAccounts";
-const PER_MIN = { read: 240, write: 20, gpa: 12 };
+const GPA = new Set(["getProgramAccounts", "getProgramAccountsV2"]);
+const PER_MIN = { read: 240, write: 20, gpa: 24 };
 const MAX_BODY = 64 * 1024;
 const MAX_BATCH = 8;
 
@@ -39,11 +39,11 @@ export const scrub = s => String(s).replace(/api-key=[^&\s"']+/gi, "api-key=…"
 export function refuse(call) {
   if (!call || call.jsonrpc !== "2.0" || typeof call.method !== "string") return "not a JSON-RPC 2.0 call";
   if (READ.has(call.method) || WRITE.has(call.method)) return null;
-  if (call.method === GPA) {
+  if (GPA.has(call.method)) {
     const p = Array.isArray(call.params) ? call.params : [];
-    if (p[0] !== POF && p[0] !== GATE) return "getProgramAccounts is open only for the pof and pof_gate programs";
+    if (p[0] !== POF && p[0] !== GATE) return "account lists are open only for the pof and pof_gate programs";
     const cfg = p[1] || {};
-    if (!Array.isArray(cfg.filters) || !cfg.filters.length) return "getProgramAccounts needs filters";
+    if (!Array.isArray(cfg.filters) || !cfg.filters.length) return "an account list needs filters";
     return null;
   }
   return `method ${call.method} is not served here`;
@@ -57,7 +57,7 @@ function allow(who, kind) {
   if (windows.size > 5000) windows.clear();
   return ++w.n <= PER_MIN[kind];
 }
-const kindOf = m => (WRITE.has(m) ? "write" : m === GPA ? "gpa" : "read");
+const kindOf = m => (WRITE.has(m) ? "write" : GPA.has(m) ? "gpa" : "read");
 
 async function readBody(req) {
   if (req.body !== undefined && req.body !== null) return typeof req.body === "string" ? req.body : Buffer.isBuffer(req.body) ? req.body.toString("utf8") : JSON.stringify(req.body);
@@ -75,18 +75,29 @@ function out(res, status, body) {
 }
 const rpcError = (id, code, message) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
 
+/** every answer in the body is "this node does not serve the method" */
+export function notServed(text) {
+  let j; try { j = JSON.parse(text); } catch { return false; }
+  const list = Array.isArray(j) ? j : [j];
+  return list.length > 0 && list.every(x => x?.error && (x.error.code === -32601 || /personal token|excluded from account secondary indexes/i.test(String(x.error.message))));
+}
+
 export async function forward(text, env, net, fetchImpl = fetch) {
   const ups = upstreams(env, net);
-  let last = null;
+  let last = null, refused = null;
   for (let i = 0; i < ups.length; i++) {
     try {
       const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 20_000);
       const r = await fetchImpl(ups[i], { method: "POST", headers: { "content-type": "application/json" }, body: text, signal: ctl.signal });
       clearTimeout(t);
       if (r.status === 429 || r.status >= 500) { last = `upstream ${r.status}`; continue; }
-      return { status: r.status, text: scrub(await r.text()) };
+      const answer = scrub(await r.text());
+      // a node that will not serve the method, or shuts us out: the next one may; the refusal itself goes back only when all do
+      if (r.status === 401 || r.status === 403 || notServed(answer)) { refused = { status: notServed(answer) ? 200 : 502, text: answer }; continue; }
+      return { status: r.status, text: answer };
     } catch (e) { last = scrub(e.message || e); }
   }
+  if (refused && refused.status === 200) return refused;
   return { status: 502, text: JSON.stringify(rpcError(null, -32000, `the Solana RPC did not answer (${last})`)) };
 }
 

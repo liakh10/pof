@@ -13,6 +13,9 @@ let validity = 216_000;   // the launch value of Config.params.validity_slots; r
 
 addEventListener('pof:slot', e => { now = e.detail; });
 
+/** true only when the text itself is not a subject: any other error is a read that failed */
+function badSubject(q) { try { sdk.parseSubjectQuery(q); return false; } catch { return true; } }
+
 function title(certs, query) {
   const c = certs[0];
   if (!c) return `No certificate for ${short(query, 8)}`;
@@ -145,7 +148,9 @@ async function watch() {
     render(await read());
     setInterval(() => { if (!document.hidden) watch(); }, 8000);
   } catch (e) {
-    $('[data-c-title]').textContent = 'That is not a subject';
-    body.innerHTML = `<div class="note err"><strong>${esc(e.message || 'The chain could not be read.')}</strong><p>A subject is a wallet address, an @handle, badge:&lt;key&gt; or a 64-character subject hash. <a href="/verify">Try Verify</a>.</p></div>`;
+    const bad = badSubject(raw);
+    $('[data-c-title]').textContent = bad ? 'That is not a subject' : 'Not read';
+    if (!bad) { body.innerHTML = `<div class="note err"><strong>The chain could not be read just now.</strong><p>This says nothing about the certificate, live or not. ${esc(e.message || '')}</p></div><div class="row"><button class="btn" type="button">Read again</button></div>`; body.querySelector('button').onclick = () => location.reload(); return; }
+    body.innerHTML = `<div class="note err"><strong>${esc(e.message || 'That is not a subject.')}</strong><p>A subject is a wallet address, an @handle, badge:&lt;key&gt; or a 64-character subject hash. <a href="/verify">Try Verify</a>.</p></div>`;
   }
 })();

@@ -67,7 +67,7 @@ certificate as soon as the spend is shown.
 **Notes that do not back any certificate** can move freely; they do not affect any certificate.
 
 To move funds out, the page withdraws from the vault through the Privacy Rings prover. The vault key signs and pays the
-network fee from its own small SOL balance, and each spent note leaves 0.00070612 SOL of rent in the Rings program. You
+network fee from its own small SOL balance, and each spent note leaves 0.00036 SOL of rent in the Rings program. You
 can withdraw to any address, or transfer privately to another Privacy Ring.
 
 ## What happens if you move funds and nobody revokes

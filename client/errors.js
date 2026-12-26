@@ -7,7 +7,7 @@ const T = {
   DECLINED: ['You declined in the wallet.', 'Nothing was sent. Start again when you are ready.', true],
   NO_WALLET: ['No Solana wallet in this browser.', 'Install Phantom, Solflare or Backpack, then reload the page.', false],
   DERIVE_REFUSED: ['This wallet cannot make a Rings identity here.', 'Use the POF vault instead: it needs only a plain signature.', false],
-  LOW_SOL: ['Not enough SOL in the wallet for this.', 'It needs the amount plus the network fee and, the first time, 0.00116 SOL of rent for the vault record.', false],
+  LOW_SOL: ['Not enough SOL in the wallet for this.', 'It needs the amount plus the network fee and, the first time, 0.0006 SOL of rent for the vault record.', false],
   SIMULATION: ['The network refused this transaction before you signed it.', 'Nothing was sent. Try again; if it repeats, the details are in the console.', true],
   EXPIRED_TX: ['The network was slow and the transaction expired.', 'Sign it once more.', true],
   // the hasher and the Rings services
@@ -19,7 +19,7 @@ const T = {
   RPC_UNAVAILABLE: ['The Solana network did not answer.', 'Try again in a moment.', true],
   // the vault and its notes
   NO_VAULT: ['Make your POF vault first.', 'One signature in your wallet makes it; nothing is sent on chain.', false],
-  NO_RING: ['The vault is not registered yet.', 'Register it once (a small transaction, 0.00116 SOL of rent you can see on chain).', false],
+  NO_RING: ['The vault is not registered yet.', 'Register it once (a small transaction, 0.0006 SOL of rent you can see on chain).', false],
   BELOW_TIER: ['The vault does not hold enough for that tier.', 'Shield more into the vault, or pick a lower tier.', false],
   NOTE_TOO_NEW: ['Your newest note is too fresh to certify.', 'Wait until it is older, so the certificate cannot be paired with the shield that just happened.', true],
   NOTE_SPENT: ['A note you picked was already spent.', 'Sync the vault again and certify with what is left.', true],

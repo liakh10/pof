@@ -8,13 +8,15 @@
      4. every Room released: each rent back to its creator
      5. withdraw_fees: the treasury's fees to the dev wallet
      6. close_config: the treasury's and the config's rent to the dev
-     7. both programs closed through sol-ops (their rent back to the dev); --keep-programs skips this
+     6b. the relayer's float back to the dev
+     7. both programs closed through sol-ops, after a fresh read proves that neither owns an account (their rent back to the dev); --keep-programs skips this
    Nobody's money is held by POF: a certificate holds only its own rent, which goes back to the account that paid it.
 
      node program/wind-down.mjs --keypair ~/keys/pof-dev.json
      node program/wind-down.mjs --dry --as <dev pubkey>       what it would do, nothing sent
      --url http://127.0.0.1:50899 for the local chain (test/closing.mjs) */
-import { web3, flag, has, home, sol, t, pickUrl, isLocal, loadKey, makeSender, solOps, connOf } from './ops.mjs';
+import { web3, flag, has, home, sol, t, pickUrl, isLocal, loadKey, makeSender, solOps, connOf, hideKey } from './ops.mjs';
+import { makeScan, requireComplete } from '../../_solkit/scan.js';
 import { makePof } from './js/pof.mjs';
 const { PublicKey } = web3;
 
@@ -38,7 +40,24 @@ console.log(`\n  Proof of Funds wind-down · pof ${q.PID.toBase58()} · pof_gate
 const cfgInfo = await conn.getAccountInfo(q.K.config);
 const cfg = cfgInfo ? q.P.decodeAccount('Config', cfgInfo.data) : null;
 if (cfg && cfg.admin !== dev.toBase58()) { console.log(`  the admin is ${cfg.admin}, not this wallet: stopped\n`); process.exit(1); }
-const list = async (prog, codec, name) => (await conn.getProgramAccounts(prog, { commitment: 'confirmed' }).catch(() => [])).map(x => { try { return { address: x.pubkey, ...codec.decodeAccount(name, x.account.data) }; } catch { return null; } }).filter(Boolean);
+/* A list that could not be read stops the run: it never counts as empty. V2 (paged) first, the old name only where V2 is not served. */
+const scan = makeScan({ rpc: async (method, params) => {
+  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(60_000) });
+  const j = await r.json().catch(() => null);
+  if (j && j.error) throw Object.assign(Error(`${method}: ${j.error.message}`), { code: j.error.code });
+  if (!r.ok || !j) throw Object.assign(Error(`${method}: HTTP ${r.status}`), { code: r.status });
+  return j.result;
+} });
+const readAll = async prog => {
+  for (let tries = 0; ; tries++) {
+    try { return requireComplete(await scan.programAccounts(prog.toBase58())).accounts.map(a => ({ pubkey: new PublicKey(a.pubkey), data: Buffer.from(a.account.data[0], 'base64') })); }
+    catch (e) {
+      if (tries < 3) { await new Promise(r => setTimeout(r, LOCAL ? 50 : 3000)); continue; }
+      throw Error(`the accounts of ${prog.toBase58().slice(0, 8)}… could not be read (${hideKey(e.cause?.message || e.message)}). Nothing is counted as empty and neither program is closed. Run the same command again`);
+    }
+  }
+};
+const list = async (prog, codec, name) => (await readAll(prog)).map(x => { try { return { address: x.pubkey, ...codec.decodeAccount(name, x.data) }; } catch { return null; } }).filter(Boolean);
 const run = async (ixs, label) => { try { return await send(ixs, label, { units: 200_000 }); } catch (e) { console.log('  ' + String(e.message).split('\n')[0]); throw e; } };
 
 /* 1 */
@@ -72,8 +91,21 @@ if (cfg) {
   await run([q.P.ix('close_config', {}, { admin: dev })], 'close_config: the treasury and the config closed, their rent to the dev');
 }
 if (!cfg && !members.length && !rooms.length) console.log('  no POF state on chain');
-/* 7 */
+/* 6b: the relayer's float back to the dev (rents of relayed certificates have just come back to it) */
+{
+  let relayer = null; try { relayer = LOCAL ? null : loadKey('~/.config/pof/relayer.json'); } catch {}
+  if (relayer) {
+    const bal = await conn.getBalance(relayer.publicKey, 'confirmed');
+    if (bal > 5000 && DRY) console.log(`  relayer ${relayer.publicKey.toBase58().slice(0, 8)}…: ${sol(bal)} SOL would go back to the dev`);
+    else if (bal > 5000) await send([web3.SystemProgram.transfer({ fromPubkey: relayer.publicKey, toPubkey: dev, lamports: bal })], `relayer float: ${sol(bal)} SOL back to the dev`, { extra: [relayer], units: 1000 });
+  } else if (!LOCAL) console.log('  no relayer key on this machine: its balance, if any, stays where it is');
+}
+/* 7: only when both programs are proven empty. A program closed over a live account locks that account's rent for good */
 if (!has('keep-programs')) {
+  if (!DRY) for (const [name, id] of [['pof_gate', q.GATE], ['pof', q.PID]]) {
+    const left = await readAll(id);
+    if (left.length) { console.log(`\n  STOPPED: ${name} still owns ${left.length} account(s) with rent inside, so no program is closed. Run the same command again\n`); process.exit(1); }
+  }
   for (const name of ['pof_gate', 'pof']) {
     const id = name === 'pof' ? q.PID : q.GATE;
     const p = await conn.getAccountInfo(id);

@@ -76,7 +76,8 @@ export function source() {
 
 /** the keys allowed to sign attestations and heads, read from the chain's Config (never from the log) */
 export async function trustedKeys(src) {
-  const k = await src.chain().verifierKeys({ history: false }).catch(() => null);
+  // a failed read throws: an empty list would read as "this key is not trusted"
+  const k = await src.chain().verifierKeys({ history: false });
   return k ? k.all : [];
 }
 

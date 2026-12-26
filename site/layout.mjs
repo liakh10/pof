@@ -71,7 +71,7 @@ ${page.body}
   <div class="foot-grid">
     <div class="foot-lead">
       <p class="foot-claim">Post proof,<br>not wallet.</p>
-      <div class="ca" data-ca></div>
+      <div class="ca" data-ca><span class="ca-label">CA</span><span class="ca-value">SOON</span></div>
       <div class="foot-links" data-token-links></div>
     </div>
     ${FOOT.map(([h, links]) => `<div class="foot-col"><h2>${h}</h2><ul>${links.map(([href, label]) => `<li><a href="${href}"${/^https?:/.test(href) ? ' rel="noopener" target="_blank"' : ''}>${label}</a></li>`).join('')}</ul></div>`).join('')}

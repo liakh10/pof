@@ -20,11 +20,11 @@ secret of your main ring away from the Verifier; it does not hide that the vault
 - A Solana wallet in the browser, with SOL for:
   - the amount you want to certify (for USDC: the USDC, plus a little SOL for fees);
   - network fees for a few transactions;
-  - the vault's registry record, once: **0.00116 SOL** of rent;
+  - the vault's registry record, once: **0.0006 SOL** of rent;
   - for a wallet certificate: the protocol fee (**0.01 SOL** at launch, none if the wallet holds 1,000,000 $POF) and the
-    certificate's rent (about 0.005 SOL, returned when the certificate expires);
+    certificate's rent (about 0.0019 SOL, returned when the certificate expires);
   - for an X handle or a badge: the relayer's fee instead, paid from the vault (step 6), and a little SOL for the vault
-    key's own transaction fees (the page proposes 0.005 SOL; each spend from the vault also leaves 0.00070612 SOL of rent
+    key's own transaction fees (the page proposes 0.005 SOL; each spend from the vault also leaves 0.00036 SOL of rent
     in the Rings program).
 - A place to keep a backup file (step 7).
 
@@ -67,7 +67,7 @@ the one you made the vault with: switch back, or import your backup.
 ## Step 3. Register the vault
 
 One transaction, once: it writes the vault's public record in the Privacy Rings registry. Your wallet pays the
-**0.00116 SOL** rent and the fee; the vault key co-signs in the page.
+**0.0006 SOL** rent and the fee; the vault key co-signs in the page.
 
 This transaction is public, and it shows that your wallet registered this vault. That is expected; see
 [Privacy guidance](../privacy).

@@ -189,6 +189,8 @@ test("program: paused is down, not deployed is unknown", async () => {
   c = byId(await S.runChecks((await world({ noProgram: true })).d));
   assert.equal(c.program.state, "unknown");
   assert.equal(c.verifier.state, "ok", "no Config to compare the key with");
+  c = byId(await S.runChecks((await world({ noProgram: true, relayerLamports: 0 })).d));
+  assert.equal(c.relayer.state, "off", "an unfunded relayer before launch is not an outage");
 });
 
 test("log: a bad head signature, a rewritten history, a log shorter than its anchor are all down", async () => {

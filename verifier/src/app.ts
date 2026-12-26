@@ -69,7 +69,9 @@ export async function context(overrides: Partial<Ctx> = {}): Promise<Ctx> {
   const store: Store = overrides.store || (env.POF_STORE && env.POF_STORE.startsWith('fs:') ? new FsStore(env.POF_STORE.slice(3)) : new BlobStore(env.POF_BLOB_PREFIX || 'pof/'));
   const rpcUrls = String(env.SOLANA_RPC || 'http://127.0.0.1:8899').split(',').map(s => s.trim()).filter(Boolean);
   const rpc = jsonRpc(rpcUrls);
-  const rings = overrides.rings || new HeliusRings(rpc, { url: env.HELIUS_SPR_URL || 'https://mainnet.helius-rpc.com/v1/spr', apiKey: env.HELIUS_API_KEY || (() => { const k = String(env.HELIUS_KEYS || '').split(',').map(s => s.trim()).filter(Boolean); return k.length ? k[Math.floor(Math.random() * k.length)] : undefined; })() }, rpcUrls[0]);
+  // one key of the pool for this instance: the Rings indexer and the house ring both use it
+  const heliusKey = env.HELIUS_API_KEY || (() => { const k = String(env.HELIUS_KEYS || '').split(',').map(s => s.trim()).filter(Boolean); return k.length ? k[Math.floor(Math.random() * k.length)] : undefined; })();
+  const rings = overrides.rings || new HeliusRings(rpc, { url: env.HELIUS_SPR_URL || 'https://mainnet.helius-rpc.com/v1/spr', apiKey: heliusKey }, rpcUrls[0]);
   const base = { env, programId, signer, relayerSigner, store, rings, sealKey };
   let chain: PofChain | null = overrides.chain !== undefined ? overrides.chain : chainFactory ? await chainFactory(base as any) : null;
   if (overrides.chain === undefined && !chainFactory) {
@@ -101,7 +103,7 @@ export async function context(overrides: Partial<Ctx> = {}): Promise<Ctx> {
   const ck = env.POF_CREDIT_KEY || (() => { try { return fs.readFileSync(path.join(os.homedir(), '.config', 'pof', net === 'mainnet' ? 'credits-rsa.json' : `credits-rsa-${net}.json`), 'utf8'); } catch { return ''; } })();
   if (relayer && ck && relayerSigner) {
     const seed = relayerSigner.secretForWeb3().slice(0, 32);
-    const house = sdkHouseRing({ store, seed, solanaRpcUrl: rpcUrls[0], indexerUrl: env.HELIUS_SPR_URL || 'https://mainnet.helius-rpc.com/v1/spr', apiKey: env.HELIUS_API_KEY, rpc });
+    const house = sdkHouseRing({ store, seed, solanaRpcUrl: rpcUrls[0], indexerUrl: env.HELIUS_SPR_URL || 'https://mainnet.helius-rpc.com/v1/spr', apiKey: heliusKey, rpc });
     const unit = BigInt(env.POF_CREDIT_UNIT_LAMPORTS ?? 10_000_000);
     const pin = pinFor(env.POF_NETWORK || 'mainnet');
     // a key that is not the pinned one turns credits off (with the reason on /api/relay/credits), never the whole Verifier

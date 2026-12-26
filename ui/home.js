@@ -25,6 +25,7 @@ const card = $('[data-card]'), pin = $('[data-card-pin]');
 const liveNum = $('[data-live-num]'), liveLabel = $('[data-live-label]'), liveSub = $('[data-live-sub]'), evLine = $('[data-event]');
 const form = $('[data-probe]'), input = $('#probe');
 const emptyCard = card.innerHTML;
+const NOTE = card.querySelector('.cc-note')?.textContent || '';
 
 let src = null, mode = 'pre', slot = 0;
 let list = [];                       // certificates, newest first
@@ -381,7 +382,7 @@ form.addEventListener('submit', async e => {
     field.classList.toggle('reading', !!(best && rings.has(best.address)));
   } catch (err) {
     verdict = { q, good: false, cert: null, head: err.code === 'bad_subject' ? 'That is not a subject.' : 'The check did not go through.', sub: err.message };
-    field.dataset.verdict = 'no'; pinned = null;
+    delete field.dataset.verdict; pinned = null;
   }
   form.classList.remove('busy');
   renderCard(); drawCardLeader();
@@ -420,6 +421,18 @@ drawLeaders();
 (async () => {
   src = await source();
   if (!(LIVE || src.mode === 'fixture')) return;     // before launch: the empty seal, the mainnet slot, the tier ladder
-  try { await tick(); } catch (e) { evLine.textContent = `${e.message} It retries by itself.`; }
-  setInterval(() => { if (!document.hidden) tick().catch(() => {}); }, src.mode === 'fixture' ? 3500 : 6000);
+  // a failed read is said, never shown as "no certificates": before the first good read the empty-seal words are replaced
+  let failed = false;
+  const read = async () => {
+    try { await tick(); if (failed) { failed = false; evLine.textContent = ''; const n = card.querySelector('.cc-note'); if (n) n.textContent = NOTE; } }
+    catch {
+      failed = true;
+      if (mode !== 'live') {
+        liveSub.textContent = 'The certificates could not be read just now. This page tries again by itself.';
+        const n = card.querySelector('.cc-note'); if (n) n.textContent = 'Not read yet: this says nothing about how many certificates there are.';
+      } else evLine.textContent = 'The last read failed: what you see is from the read before it.';
+    }
+  };
+  await read();
+  setInterval(() => { if (!document.hidden) read(); }, src.mode === 'fixture' ? 3500 : 6000);
 })();
