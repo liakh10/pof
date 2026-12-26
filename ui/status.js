@@ -10,7 +10,8 @@ async function run() {
   try {
     const r = await fetch('/api/status', { headers: { accept: 'application/json' } }).then(x => x.json());
     if (r.error) throw Error(r.error.message);
-    $('[data-overall]').textContent = WORD[r.overall] || r.overall;
+    const waiting = r.overall === 'ok' && r.checks.some(c => c.state === 'unknown' || c.state === 'off');
+    $('[data-overall]').textContent = waiting ? WORD.unknown : WORD[r.overall] || r.overall;
     const old = asOf(r.checkedAt);
     $('[data-checked]').textContent = `Checked at slot ${num(r.slot)} on ${r.network || 'mainnet'}${old ? `, ${old}` : ''}.`;
     $('[data-checks]').innerHTML = r.checks.map(c => `<article class="svc">
