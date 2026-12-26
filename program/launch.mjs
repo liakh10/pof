@@ -17,8 +17,9 @@
      5. the site's lookup table (both programs, the config, the treasury, the Rings program and tree 0, the instructions sysvar, the
         Ed25519 program, the system and token programs, the relayer, the root mint), made at a free recent slot about 20 back
         (retried), its address into config.js ALT
-     5b. the relayer's float topped up to 0.05 SOL (it pays the rent of the X-handle and badge certificates it submits; each comes back
+     5b. the relayer's float topped up to 0.1 SOL (it pays the rent of the X-handle and badge certificates it submits; each comes back
         to it at expire; the holders pay it back privately)
+     5c. the relayer's own Ring registered (program/house-ring.mjs, about 0.0006 SOL of the float): prepaid relay credits need it
      6. LIVE: true pushed; a commit is pushed even when nothing changed, so production always redeploys
    Nothing optional is spent: no dev buy, no certificate, no room from the dev.
 
@@ -349,14 +350,27 @@ else if (!DRY) console.log(`  set_roles: $${TICKER} already set`);
 }
 
 /* 5b. the relayer's float: it pays the rent of the X-handle and badge certificates it submits (each rent comes back to it at expire)
-   and its fees; the holders pay it back privately. Topped up to --relayer-float SOL (default 0.05) when below. */
+   and its fees; the holders pay it back privately. Topped up to --relayer-float SOL (default 0.1) when below: the relayer refuses to work under 0.05 plus a certificate's cost. */
 {
-  const want = BigInt(Math.round(Number(flag('relayer-float', '0.05')) * LAMPORTS_PER_SOL));
+  const want = BigInt(Math.round(Number(flag('relayer-float', '0.1')) * LAMPORTS_PER_SOL));
   const have = DRY ? 0n : BigInt(await conn.getBalance(RELAYER, 'confirmed'));
   if (want > 0n && have < want) {
     if (DRY) console.log(`  relayer float: would top ${RELAYER.toBase58().slice(0, 8)}… up to ${sol(want)} SOL`);
     else await send([SystemProgram.transfer({ fromPubkey: dev, toPubkey: RELAYER, lamports: want - have })], `relayer float: ${sol(want - have)} SOL to ${RELAYER.toBase58().slice(0, 8)}… (now ${sol(want)} SOL)`, { units: 1000 });
   } else if (!DRY) console.log(`  relayer float: ${sol(have)} SOL, enough`);
+}
+
+/* 5c. the relayer's own Ring (program/house-ring.mjs): prepaid relay credits need its registry record. Paid by the relayer from its
+   float. A failure does not stop the launch: "pay now" works without it, and the same command registers it later. */
+if (!LOCAL && !DRY && !has('no-house-ring')) {
+  try {
+    const { houseRing } = await import('./house-ring.mjs');
+    const { default: w } = await import('@solana/web3.js');
+    const relayer = w.Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(home('~/.config/pof/relayer.json'), 'utf8'))));
+    if (relayer.publicKey.toBase58() !== RELAYER.toBase58()) throw Error('the relayer in the config is not the one on this machine');
+    const r = await houseRing({ conn: new w.Connection(url, 'confirmed'), keypair: relayer });
+    console.log(`  relayer's Ring: ${r.already ? 'registered already' : 'registered ' + r.signature}`);
+  } catch (e) { console.log(`  relayer's Ring NOT registered (${String(e.message || e).replace(/api-key=[^&\s"]+/g, 'api-key=…').slice(0, 200)}): prepaid credits are off until it is. Later: node program/house-ring.mjs`); }
 }
 
 /* 6. open */
