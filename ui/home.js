@@ -7,6 +7,10 @@ import { $, $$, num, roll, esc, short, tierParts, subjectLine, certPath, STATUS_
 import { source, LIVE } from './data.js';
 import { stateOf } from './cards.js';
 
+/* large system text: when the left column outgrows the stage, the page takes the one-column layout (home.css, .big) */
+const fitStage = () => { const R = document.documentElement, c = document.querySelector('.col-left'); R.classList.remove('big'); if (c && innerWidth > 1080 && c.scrollHeight > c.clientHeight + 4) R.classList.add('big'); };
+fitStage(); addEventListener('resize', fitStage); document.fonts?.ready.then(fitStage);
+
 const NS = 'http://www.w3.org/2000/svg';
 const RM = matchMedia('(prefers-reduced-motion: reduce)');
 const WIDE = matchMedia('(min-width: 1081px)');

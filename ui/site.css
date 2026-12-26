@@ -526,3 +526,8 @@ tr.hit td { background: var(--paper-2); }
 .foot .ca-copy { min-width: 0; }
 @media (min-width: 961px) and (max-width: 1330px) { .foot-grid { grid-template-columns: max-content repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 420px) { .foot .ca-value { font-size: 9.8px; padding: 0 6px; } .foot .ca-label, .foot .ca-copy { padding: 0 6px; font-size: 11px; letter-spacing: 0; } }
+
+/* large system text: header, footer and the address stay on the screen */
+.foot-grid > * { min-width: 0; } .foot-col a { overflow-wrap: anywhere; } .ca-value { min-width: 0; }
+@media (min-width: 1081px) { .top { height: auto; min-height: var(--header-h); flex-wrap: wrap; } .nav { flex-wrap: wrap; } }
+@media (max-width: 960px) { .foot-lead .ca, .ca { max-width: calc(100vw - 2 * var(--margin)); } }

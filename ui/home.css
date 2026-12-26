@@ -256,3 +256,32 @@
 }
 @media (min-width: 1081px) and (max-width: 1240px) { .page-home .probe-label { font-size: 9.5px; letter-spacing: .04em; } }
 @media (max-width: 520px) { .page-home .m-slot:not([hidden]) { order: 4; } }
+
+/* large system text on a wide screen (home.js sets .big when the left column outgrows the stage): the one-column layout of the phone */
+@media (min-width: 1081px) {
+.big .page-home .stage { height: auto; overflow: visible; display: flex; flex-direction: column; padding: 22px var(--margin) 40px; --S: min(calc(100vw - 2 * var(--margin)), 600px); }
+.big .page-home .stage-x { display: none; }
+.big .page-home .col-left { display: contents; }
+.big .page-home .intro { order: 1; }
+.big .page-home .mega { font-size: clamp(44px, 12.4vw, 92px); }
+.big .page-home .intro .label { margin-bottom: 12px; }
+.big .page-home .actions { order: 2; margin-top: 20px; }
+.big .page-home .seal-wrap { order: 3; position: relative; left: auto; top: auto; width: 100%; max-width: 600px; height: auto; margin: 22px auto 0; }
+.big .page-home .film-cap { order: 4; margin-top: 14px; text-align: center; align-self: center; }
+.big .page-home .live { order: 5; }
+.big .page-home .lead { order: 6; margin-top: 24px; }
+.big .page-home .col-right { display: contents; }
+.big .page-home .cc { order: 7; width: 100%; margin: 40px 0 8px; }
+.big .page-home .notes { order: 8; margin-top: 36px; }
+.big .page-home .leaders { display: none; }
+.big .page-home .check-d { display: none; }
+.big .page-home .check-m { display: block; }
+.big .page-home .orbit { stroke-width: 1.3; opacity: .42; }
+.big .page-home .ticks { stroke-width: 1.5; }
+.big .page-home .frame.thin { stroke-width: 1.2; }
+.big .page-home .probe { position: static; width: auto; transform: none; margin-top: 18px; background: var(--ink); padding: 14px 14px 16px; }
+.big .page-home .probe-label { text-align: left; margin-bottom: 6px; }
+.big .page-home .probe input { font-size: 16px; }
+.big .page-home .probe button { width: 44px; }
+.big .page-home .mega { font-size: 92px; }
+}
