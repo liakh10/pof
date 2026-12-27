@@ -29,6 +29,26 @@ const u8 = s => enc.encode(s);
 const zkErr = (code, message, extra = {}) => Object.assign(Error(message), { code, ...extra });
 const eqb = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 
+/* a program's accounts, whole or an error: the paged method first, the old name only when no node serves the paged one */
+export async function listAccounts(programId, filters, call = rpc) {
+  const base = { encoding: 'base64', commitment: 'confirmed', filters }, rows = new Map();
+  try {
+    for (let key = null, n = 0; ; n++) {
+      if (n >= 200) throw Error('the list of accounts does not end');
+      const r = await call('getProgramAccountsV2', [programId, { ...base, limit: 1000, ...(key ? { paginationKey: key } : {}) }]);
+      const page = r && r.value && !Array.isArray(r.value) ? r.value : r;
+      if (!page || !Array.isArray(page.accounts)) throw Error('the node answered with something that is not a list');
+      for (const a of page.accounts) rows.set(a.pubkey, a);
+      if (!page.paginationKey) return [...rows.values()];
+      if (page.paginationKey === key) throw Error('the node repeats the same page');
+      key = page.paginationKey;
+    }
+  } catch (e) { if (e.code !== -32601 && e.code !== -32010 && !/method not found|personal token|excluded from account secondary indexes/i.test(String(e.message))) throw e; }
+  const r = await call('getProgramAccounts', [programId, base]);
+  if (!Array.isArray(r)) throw Error('the node answered with something that is not a list');
+  return r;
+}
+
 /* ------------------------------------------------------------------ borsh from the zk IDL (as verifier/src/program.ts) */
 const TYPES = Object.fromEntries(ZK_IDL.types.map(t => [t.name, t]));
 const INTS = { u8: 1, u16: 2, u32: 4, u64: 8, i64: 8, u128: 16 };
@@ -175,7 +195,7 @@ export async function createZkFlow(pof, opts = {}) {
   async function registryPath(owner) {
     const disc = Uint8Array.from(ZK_IDL.accounts.find(a => a.name === 'ZkOwner').discriminator);
     for (let attempt = 0; attempt < 3; attempt++) {
-      const rows = await rpc('getProgramAccounts', [programId, { encoding: 'base64', commitment: 'confirmed', filters: [{ dataSize: ZK_OWNER_SIZE }, { memcmp: { offset: 0, bytes: C.b58encode(disc) } }] }]);
+      const rows = await listAccounts(programId, [{ dataSize: ZK_OWNER_SIZE }, { memcmp: { offset: 0, bytes: C.b58encode(disc) } }]);
       const leaves = new Map(); let mine = -1n;
       for (const r of rows) {
         const o = decodeZkAccount('ZkOwner', Uint8Array.from(atob(r.account.data[0]), c => c.charCodeAt(0)));

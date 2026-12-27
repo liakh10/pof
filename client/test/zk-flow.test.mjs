@@ -9,7 +9,7 @@ globalThis.isSecureContext ??= true;
 const S = await import('../dist/spr.js');
 S.setHasherSource(fs.readFileSync(new URL('../dist/hasher-simd.wasm', import.meta.url)));
 const { createPofClient } = await import('../pof-client.js');
-const { createZkFlow, zkIxData, decodeZkAccount, NOTE_LOCK_SIZE, ZK_OWNER_SIZE } = await import('../zk-flow.js');
+const { createZkFlow, listAccounts, zkIxData, decodeZkAccount, NOTE_LOCK_SIZE, ZK_OWNER_SIZE } = await import('../zk-flow.js');
 const IDL = (await import('../zk-idl.js')).default;
 const PROGRAM = 'pofP4QRRDXnmDN9CNYiAGHfwMEgM7sLWhVcUMpsbynT';
 
@@ -51,4 +51,13 @@ test('the launch program (no ZkConfig): state is off, certify and register answe
     assert.equal(sent.length, 0);
     assert.ok(!seen.includes('sendTransaction') && !seen.includes('simulateTransaction'));
   } finally { srv.close(); }
+});
+
+test('the registrations: every page is read, the old name only when the paged one is not served, and a cut list is an error', async () => {
+  const row = n => ({ pubkey: 'k' + n, account: {} }), fail = (code, message) => Object.assign(Error(message), { code });
+  const paged = async (m, [, o]) => { assert.equal(m, 'getProgramAccountsV2'); return { context: { slot: 1 }, value: o.paginationKey ? { accounts: [row(2)], paginationKey: null } : { accounts: [row(1)], paginationKey: 'two' } }; };
+  assert.deepEqual((await listAccounts('p', [], paged)).map(r => r.pubkey), ['k1', 'k2']);
+  assert.equal((await listAccounts('p', [], async m => { if (/V2$/.test(m)) throw fail(-32601, 'Method not found'); return [row(1)]; })).length, 1);
+  await assert.rejects(listAccounts('p', [], async (m, [, o]) => { if (o.paginationKey) throw fail(-32005, 'busy'); return paged(m, ['p', o]); }), /busy/);
+  await assert.rejects(listAccounts('p', [], async () => { throw fail(-32601, 'Method not found'); }), /Method not found/);
 });
