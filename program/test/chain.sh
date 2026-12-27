@@ -54,7 +54,8 @@ for f in $run/accounts/*.json(N); do args+=(--account ${f:t:r} $f); done
 if [[ -z $CC_CHAIN ]]; then
   for n in pof pof_gate; do
     so=$here/../target/${CC_SO:-quick}/$n.so
-    [[ -f $so ]] || so=$here/../target/deploy/$n.so
+    # the launch build waits 9,000 and 216,000 slots where the suite waits seconds: never fall back to it silently
+    [[ -f $so ]] || { echo "no $so: run zsh test/build.sh first"; exit 1; }
     id=$(solana-keygen pubkey $here/../target/deploy/$n-keypair.json)
     args+=(--upgradeable-program $id $so $run/authority.json)
   done
