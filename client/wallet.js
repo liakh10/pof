@@ -47,7 +47,7 @@ const quiet = text => { const e = Error(text); e.silent = true; return e; };
 /* phones and in-app browsers (Telegram, X) carry no extension wallet: the wallet apps open the page in their own browser */
 const mobile = () => /Android|iPhone|iPad|iPod|Mobile|Telegram/i.test(navigator.userAgent || '') || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent || ''));
 const KNOWN = [
-  { key: 'phantom', name: 'Phantom', install: 'https://phantom.com/download', open: (h, r) => `https://phantom.app/ul/browse/${h}?ref=${r}` },
+  { key: 'phantom', name: 'Phantom', install: 'https://phantom.com/download', open: (h, r) => `https://phantom.com/ul/browse/${h}?ref=${r}` },
   { key: 'solflare', name: 'Solflare', install: 'https://solflare.com/download', open: (h, r) => `https://solflare.com/ul/v1/browse/${h}?ref=${r}` },
   { key: 'backpack', name: 'Backpack', install: 'https://backpack.app/downloads', open: (h, r) => `https://backpack.app/ul/v1/browse/${h}?ref=${r}` },
   { key: 'coinbase', name: 'Coinbase Wallet', install: 'https://www.coinbase.com/wallet/downloads' },
