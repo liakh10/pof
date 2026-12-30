@@ -28,6 +28,8 @@
      --url http://127.0.0.1:50899 [--config <file>] [--host http://127.0.0.1:<port>] [--verifier <pubkey>] [--relayer <pubkey>] is a
      rehearsal on the local clone: nothing pushed, Vercel untouched.
    Needs `npm ci` in program/ once (pump.fun's SDK for the create; run-launch.sh does it when node_modules is missing). */
+// On mainnet the owner creates the coin on pump.fun: its CA comes from config.js or --ca, without it this script stops. A mint key, --mint-key,
+// --buy and the create exist only on a local test chain (127.0.0.1, localhost, ::1); where the text above says otherwise, this line holds.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -64,7 +66,7 @@ const siteKeys = (() => { try { return fs.readFileSync(path.join(os.homedir(), '
 // a key that answers, tried in random order, the public node last
 const url = flag('url', '') || await (async () => { for (const k of [...siteKeys].sort(() => Math.random() - 0.5)) { try { const r = await fetch(`https://mainnet.helius-rpc.com/?api-key=${k}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"jsonrpc":"2.0","id":1,"method":"getSlot"}', signal: AbortSignal.timeout(8000) }); if (r.ok && !(await r.json()).error) return `https://mainnet.helius-rpc.com/?api-key=${k}`; } catch {} } return 'https://solana-rpc.publicnode.com'; })();
 const conn = new Connection(url, 'confirmed');
-const LOCAL = /^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(url);
+const LOCAL = (() => { try { return ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(url).hostname); } catch { return false; } })(); // the parsed host, nothing else, decides
 const NO_PUSH = LOCAL || has('no-push');
 const cfgFile = path.resolve(home(flag('config', path.join(SITE, 'config.js'))));
 const coinFile = path.join(path.dirname(cfgFile), 'coin.json');
@@ -192,7 +194,8 @@ const prog = h;
 
 /* 2. the CA first */
 const rootSet = h && h.root_mint !== PublicKey.default.toBase58();
-const mintFile = home(flag('mint-key', LOCAL ? path.join(here, 'test/.run/root-mint.json') : '~/keys/pof-mint.json'));
+// a mint key and a create exist only on a local test chain: on mainnet the owner creates the coin, --mint-key and key files are not read
+const mintFile = LOCAL ? home(flag('mint-key', path.join(here, 'test/.run/root-mint.json'))) : '';
 let mintKp = null, MINT;
 // the owner's own CA (the address pump.fun's create form offers): in config.js before this run, or --ca; then no key is ground here and
 // the coin is created by him on pump.fun from this same wallet
@@ -201,6 +204,7 @@ if (rootSet && !LOCAL && h.root_mint !== givenCa) { console.log(`  STOPPED: the 
 if (rootSet) MINT = new PublicKey(h.root_mint);
 else if (ownCa) MINT = new PublicKey(ownCa);
 else if (DRY && !fs.existsSync(mintFile)) MINT = Keypair.generate().publicKey;
+else if (!LOCAL) { console.log('  no CA: the owner creates the coin, not this script. Stopped\n'); process.exit(1); }
 else {
   if (!fs.existsSync(mintFile)) {
     const secs = Number(flag('grind-secs', LOCAL ? '20' : '300'));
