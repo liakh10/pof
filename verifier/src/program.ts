@@ -8,7 +8,7 @@ import { PofError, fromB58, toB58 } from './codec.js';
 import { decodeAttestation, revokeBytes, revokeBytesV2, sthBytes } from './contract.js';
 import type { CertificateView, PofChain } from './chain.js';
 import type { Signer } from './keys.js';
-import type { RingsSource } from './rings.js';
+import { rotatingFetch, type RingsSource } from './rings.js';
 import { NOTE_LOCK_DISC, NOTE_LOCK_SIZE, decodeNoteLock } from './zk.js';
 
 type Idl = any;
@@ -82,9 +82,9 @@ export async function listAccounts(programId: string, filters: any[], call: (met
   return r;
 }
 
-export async function makeProgramChain(o: { web3: any; rpcUrl: string; programId: string; relayer: Signer; verifier: Signer; rings: RingsSource | null; commitment?: string }): Promise<PofChain> {
+export async function makeProgramChain(o: { web3: any; rpcUrl: string; rpcUrls?: string[]; programId: string; relayer: Signer; verifier: Signer; rings: RingsSource | null; commitment?: string }): Promise<PofChain> {
   const { Connection, PublicKey, Keypair, Transaction, TransactionInstruction, SystemProgram, Ed25519Program, SYSVAR_INSTRUCTIONS_PUBKEY } = o.web3;
-  const conn = new Connection(o.rpcUrl, o.commitment || 'confirmed');
+  const conn = new Connection(o.rpcUrl, o.rpcUrls && o.rpcUrls.length > 1 ? { commitment: o.commitment || 'confirmed', disableRetryOnRateLimit: true, fetch: rotatingFetch(o.rpcUrls) } : o.commitment || 'confirmed');
   const PID = new PublicKey(o.programId);
   const payer = Keypair.fromSecretKey(o.relayer.secretForWeb3());
   const pda = (seeds: (Uint8Array | Buffer)[], prog = PID) => PublicKey.findProgramAddressSync(seeds.map(s => Buffer.from(s)), prog)[0];

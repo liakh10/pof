@@ -11,7 +11,7 @@ import { ASSETS } from './contract.js';
 import { signerFromJson, signerFromSeed, type Signer } from './keys.js';
 import { BlobStore, FsStore, type Store } from './store.js';
 import { TransparencyLog } from './log.js';
-import { HeliusRings, jsonRpc, type RingsSource } from './rings.js';
+import { HeliusRings, jsonRpc, liveFirst, nodeList, type RingsSource } from './rings.js';
 import { Verifier } from './verify.js';
 import { Keeper } from './keeper.js';
 import { escrowKeys } from './zk.js';
@@ -67,7 +67,7 @@ export async function context(overrides: Partial<Ctx> = {}): Promise<Ctx> {
   if (!sealHex) throw new PofError('NOT_CONFIGURED', 'POF_SEAL_KEY is not configured', 503);
   const sealKey = unhex(sealHex, 32, 'POF_SEAL_KEY');
   const store: Store = overrides.store || (env.POF_STORE && env.POF_STORE.startsWith('fs:') ? new FsStore(env.POF_STORE.slice(3)) : new BlobStore(env.POF_BLOB_PREFIX || 'pof/'));
-  const rpcUrls = String(env.SOLANA_RPC || 'http://127.0.0.1:8899').split(',').map(s => s.trim()).filter(Boolean);
+  const rpcUrls = await liveFirst(nodeList(env));
   const rpc = jsonRpc(rpcUrls);
   // one key of the pool for this instance: the Rings indexer and the house ring both use it
   const heliusKey = env.HELIUS_API_KEY || (() => { const k = String(env.HELIUS_KEYS || '').split(',').map(s => s.trim()).filter(Boolean); return k.length ? k[Math.floor(Math.random() * k.length)] : undefined; })();
@@ -79,7 +79,7 @@ export async function context(overrides: Partial<Ctx> = {}): Promise<Ctx> {
     // holds nothing, so it cannot send anything)
     const web3 = await import('@solana/web3.js');
     const reader = relayerSigner || signerFromSeed(new Uint8Array(crypto.randomBytes(32)));
-    chain = await makeProgramChain({ web3, rpcUrl: rpcUrls[0], programId: pid, relayer: reader, verifier: signer, rings });
+    chain = await makeProgramChain({ web3, rpcUrl: rpcUrls[0], rpcUrls, programId: pid, relayer: reader, verifier: signer, rings });
   }
   const log = new TransparencyLog(store, signer, programId);
   const certifyWindow = BigInt(env.POF_CERTIFY_WINDOW_SLOTS || 300); // a floor; the Config's max_attest_age wins when larger (A2-02)

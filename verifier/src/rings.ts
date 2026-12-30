@@ -43,6 +43,43 @@ export function decodeTreeAccount(b: Uint8Array): { treeId: number; head: Uint8A
 
 type Rpc = (method: string, params: unknown[]) => Promise<any>;
 
+/** the nodes, best first: the operator's own (SOLANA_RPC, a comma list), then the Helius pool on mainnet. No public node here: it
+ *  keeps only recent blocks and answers an older question with nothing. */
+export function nodeList(env: Record<string, string | undefined>): string[] {
+  const list = (v?: string) => String(v || '').split(',').map(s => s.trim()).filter(Boolean);
+  const own = list(env.SOLANA_RPC);
+  if (!own.length) return ['http://127.0.0.1:8899'];
+  if ((env.POF_NETWORK && env.POF_NETWORK !== 'mainnet') || own.some(u => /127\.0\.0\.1|localhost|devnet/.test(u))) return own;
+  return [...new Set([...own, ...[...list(env.HELIUS_API_KEY), ...list(env.HELIUS_KEYS)].map(k => `https://mainnet.helius-rpc.com/?api-key=${k}`)])];
+}
+/** a fetch for web3.js that asks the nodes in turn: one that is out of requests, down or silent passes the call on */
+export function rotatingFetch(urls: string[], perNodeMs = 8_000) {
+  let first = 0;
+  return async (_url: any, init: any = {}): Promise<Response> => {
+    let last: Response | null = null, error: any = null;
+    for (let a = 0; a < urls.length; a++) {
+      const at = (first + a) % urls.length;
+      try {
+        const r = await fetch(urls[at], { method: init.method, headers: init.headers, body: init.body, signal: AbortSignal.timeout(perNodeMs) });
+        if (r.status !== 429 && r.status !== 401 && r.status !== 403 && r.status < 500) { first = at; return r; }
+        last = r;
+      } catch (e) { error = e; }
+    }
+    if (last) return last;
+    throw error || new Error('no node answered');
+  };
+}
+/** the nodes with the first one that answers in front, for the libraries that take a single URL */
+export async function liveFirst(urls: string[], timeoutMs = 2_500): Promise<string[]> {
+  for (let i = 0; i < urls.length && urls.length > 1; i++) {
+    try {
+      const r = await fetch(urls[i], { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"jsonrpc":"2.0","id":1,"method":"getSlot","params":[]}', signal: AbortSignal.timeout(timeoutMs) });
+      if (r.ok && Number.isFinite((await r.json() as any).result)) return [...urls.slice(i), ...urls.slice(0, i)];
+    } catch {}
+  }
+  return urls;
+}
+
 export function jsonRpc(urls: string[], timeoutMs = 12_000): Rpc {
   let first = 0, id = 0;
   const scrub = (s: string) => String(s).replace(/https?:\/\/[^\s"'|)]+/g, '<node>').slice(0, 200);
