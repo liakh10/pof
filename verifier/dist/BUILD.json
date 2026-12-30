@@ -1,7 +1,7 @@
 {
   "bundle": "dist/pof-verifier.mjs",
-  "sha256": "d4b9aa2835fc47189f0ea8d892abd792f10925a6313ec3584f7edc58c0ed9863",
-  "bytes": 9821261,
+  "sha256": "c10fc1f35250b39f9cc0701f8abea6d5bded4b43c60a2e5f86f7d311776fb576",
+  "bytes": 9822718,
   "esbuild": "0.28.2",
   "node": "v20",
   "lockfileSha256": "9430500324f9bc92396bc6a464bf88d994b8840508a04eacd12ce1ee61ed4c3a",
@@ -25,7 +25,7 @@
     "src/log.ts": "b607c8a8a1f2fd0fcb11da5192ba9000032dee09705301ff2aed25d977170971",
     "src/merkle.ts": "d98bfbf65d7590cdf8297760ea0014b5c2c7108fa6ac7fa20969788ca77621e0",
     "src/program.ts": "be232513fed5309d2addae1e2e8cc7ac109cf412f4458d865b62643a73157eb4",
-    "src/relayer.ts": "20884e919a8a251446adec71ab34afaae35608c78a6a7b7068fa584ede7b864f",
+    "src/relayer.ts": "620c6355edcd550abfb25d89ad6e9822e3fb166c5b3927ba1650d272a69301b6",
     "src/rings.ts": "ec54b0b72af63f2fbc1a6b9951b314941858671984b1dde0cb9b9100bcfe352a",
     "src/store.ts": "b95cbbadfe71f5e75ac65d657f401f6628d8a297e9e0ec0e4ad6622dfa4bab6e",
     "src/verify.ts": "e4621ea9b7ba91b47d502f15ce4838594a6c3fd23d465b220dc928cc69e0a7cc",
