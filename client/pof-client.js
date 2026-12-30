@@ -9,7 +9,7 @@
    Networks: mainnet and devnet read notes through the Helius Rings indexer behind the site's /api/spr proxy (the key stays
    on the server); local reads them from the chain itself (LocalRings, localtree.js). */
 import * as C from './core.js';
-import { setRpc, rpc, account, slot as chainSlot } from './chain.js';
+import { setRpc, rpc, account, slot as chainSlot, slotSeconds } from './chain.js';
 import * as walletJs from './wallet.js';
 import { LocalRings, jsonRpc } from './localtree.js';
 import { CREDIT_PINS } from './dist/pins.js';
@@ -300,7 +300,7 @@ export async function createPofClient(opts = {}) {
       if (p.ready) { status('age', { phase: 'ready', waitSlots: 0 }); return p; }
       if (p.waitSlots === undefined) throw Object.assign(Error('not enough in the vault for that tier'), { code: 'BELOW_TIER', pick: p });
       status('age', { phase: 'waiting', waitSlots: p.waitSlots, readyAtSlot: String(p.readyAtSlot) });
-      await new Promise(r => setTimeout(r, Math.min(tickMs, Math.max(400, p.waitSlots * 400))));
+      await new Promise(r => setTimeout(r, Math.min(tickMs, Math.max(400, p.waitSlots * slotSeconds() * 1000))));
       if (p.waitSlots > 50) list = await notes({ from });
     }
   }
@@ -325,7 +325,7 @@ export async function createPofClient(opts = {}) {
     const out = [];
     const useRelay = relay ?? subjectKind !== 0;
     const relayer = subjectKind !== 0 ? await relayerAddress() : null;
-    if (pick && !pick.ready && pick.waitSlots !== undefined) out.push({ code: 'NOTE_TOO_NEW', level: 'block', waitSlots: pick.waitSlots, readyAtSlot: String(pick.readyAtSlot), text: `The newest note you need is too fresh: ${pick.waitSlots} more slots (about ${Math.max(1, Math.round(pick.waitSlots * 0.4))} s).` });
+    if (pick && !pick.ready && pick.waitSlots !== undefined) out.push({ code: 'NOTE_TOO_NEW', level: 'block', waitSlots: pick.waitSlots, readyAtSlot: String(pick.readyAtSlot), text: `The newest note you need is too fresh: ${pick.waitSlots} more slots (about ${Math.max(1, Math.round(pick.waitSlots * slotSeconds()))} s).` });
     if (pick && pick.ready) {
       const newest = pick.notes.reduce((m, n) => (n.slot != null && BigInt(n.slot) > m ? BigInt(n.slot) : m), 0n);
       const age = newest ? Number(pick.nowSlot - newest) : null;

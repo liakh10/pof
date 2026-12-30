@@ -1,6 +1,7 @@
 // The project's own witness run (cron, parked before launch): one step, then the document is in Blob for GET /v1/witness.
 // Anyone else runs the same code with `node witness/run.js` and their own key; that is what makes a witness independent.
-import { PofClient, LogReader, decodeBase58 } from "../sdk/dist/index.js";
+import { nodes, rotating } from "./_nodes.js";
+import { PofClient, Rpc, LogReader, decodeBase58 } from "../sdk/dist/index.js";
 import { Witness, signerFromSecret } from "../witness/witness.js";
 import { BlobState } from "../witness/store.js";
 
@@ -25,7 +26,7 @@ export default async function handler(req, res) {
   try {
     const w = new Witness({
       reader: new LogReader(env.POF_LOG_URL, fetch, env.POF_INTERNAL_SECRET ? { "x-pof-internal": env.POF_INTERNAL_SECRET } : {}),
-      client: new PofClient({ rpc: env.SOLANA_RPC, programId: env.POF_PROGRAM_ID || undefined, allowOtherDeployment: !!env.POF_PROGRAM_ID }),
+      client: new PofClient({ rpc: new Rpc(nodes(env)[0], { commitment: "confirmed", fetch: rotating(nodes(env)) }), programId: env.POF_PROGRAM_ID || undefined, allowOtherDeployment: !!env.POF_PROGRAM_ID }),
       signer: signerFromSecret(secret),
       state: new BlobState(),
       name: env.WITNESS_NAME || "pof-witness",

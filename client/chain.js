@@ -23,4 +23,15 @@ export async function account(address, commitment = 'confirmed') {
   const r = await rpc('getAccountInfo', [address, { encoding: 'base64', commitment }]);
   return r.value ? { owner: r.value.owner, lamports: r.value.lamports, data: unb64(r.value.data[0]), slot: r.context.slot } : null;
 }
-export const slot = (commitment = 'confirmed') => rpc('getSlot', [{ commitment }]).then(BigInt);
+export const slot = (commitment = 'confirmed') => { measureSpeed(); return rpc('getSlot', [{ commitment }]).then(BigInt); };
+
+/* seconds a slot takes, from the chain's own last minute (getRecentPerformanceSamples), read again every ten minutes. Until it is
+   read, or when no node says: 0.22, measured on mainnet 2026-12-30. Only for waits and rounded seconds; every rule counts slots. */
+let speed = 0.22, asked = 0;
+export const slotSeconds = () => speed;
+export async function measureSpeed() {
+  if (asked && Date.now() - asked < 600_000) return speed;
+  asked = Date.now();
+  try { const [s] = await rpc('getRecentPerformanceSamples', [1]), v = s.samplePeriodSecs / s.numSlots; if (v > 0.02 && v < 2) speed = v; } catch {}
+  return speed;
+}

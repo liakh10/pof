@@ -9,6 +9,7 @@
    in-memory chain (the SDK's MemoryRpc) and a log with real signatures, so every code path runs. It never loads on a
    deployed site. */
 import * as sdk from '/sdk/dist/index.js';
+import { SLOT_SECONDS, setSlotSeconds } from './fmt.js';
 
 const CFG = window.POF || {};
 export const PROGRAM = CFG.PROGRAM || sdk.POF_PROGRAM_ID;
@@ -90,14 +91,21 @@ export async function verifyEntry(src, index, { head } = {}) {
   return { ...v, entry, proof, head, keys };
 }
 
-/** a slot clock: one RPC read every few seconds, interpolated at 400 ms a slot between reads */
+/** a slot clock: one RPC read every few seconds, interpolated between reads at the speed those reads measure */
 export function slotClock(src, onTick, { every = 4000 } = {}) {
-  let base = null, at = 0, stop = false, last = 0;
-  const read = async () => { try { const s = await src.slot(); base = s; at = performance.now(); } catch {} };
+  let base = null, at = 0, stop = false, last = 0, from = null;
+  const read = async () => {
+    try {
+      const s = await src.slot(), t = performance.now();
+      if (!from) from = { s, t };
+      else if (t - from.t > 15_000 && s > from.s) { setSlotSeconds((t - from.t) / 1000 / (s - from.s)); if (t - from.t > 120_000) from = { s, t }; }
+      base = s; at = t;
+    } catch {}
+  };
   const loop = () => {
     if (stop) return;
     if (base !== null) {
-      const s = base + Math.floor((performance.now() - at) / 400);
+      const s = base + Math.floor((performance.now() - at) / (SLOT_SECONDS * 1000));
       if (s !== last) { last = s; onTick(s); }
     }
     requestAnimationFrame(loop);

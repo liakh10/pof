@@ -23,5 +23,5 @@ Plain, step-by-step instructions. Each one links to the part of the paper that e
 **If you run a community**
 6. [Gate a Telegram group or a Discord role](gate-a-community).
 
-Every wait in these guides is counted in **slots**, the chain's own clock (a slot is about 0.4 seconds). The messages
+Every wait in these guides is counted in **slots**, the chain's own clock (a slot is about 0.2 seconds at the end of 2026). The messages
 quoted in bold are the exact sentences the site shows.

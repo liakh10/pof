@@ -11,6 +11,6 @@ test('wallet and chain failures are recognised', () => {
   assert.equal(explain({ silent: true, declined: true, message: 'You declined in the wallet.' }).silent, true);
   assert.equal(explain(Object.assign(Error('simulation failed: {"InstructionError":[0,{"Custom":1}]}'), { logs: ['Transfer: insufficient lamports 5, need 10'] })).code, 'LOW_SOL');
   assert.equal(explain(Error('the transaction expired before it was confirmed')).code, 'EXPIRED_TX');
-  assert.match(explain({ code: 'NOTE_TOO_NEW', details: { waitSlots: 100 } }).action, /about 40 s \(100 slots\)/);
+  assert.match(explain({ code: 'NOTE_TOO_NEW', details: { waitSlots: 100 } }).action, /about 22 s \(100 slots\)/);
   assert.equal(explain({ code: 'SOMETHING_NEW', message: 'odd' }).title, 'odd');
 });

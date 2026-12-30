@@ -34,7 +34,7 @@ So the certificate cannot be matched with the deposit you just made. The minimum
 is better.
 
 **What is a slot?**
-Solana's clock: one slot is about 0.4 seconds. Every wait and every expiry here is counted in slots, because that is what
+Solana's clock: one slot is about 0.2 seconds at the end of 2026. Every wait and every expiry here is counted in slots, because that is what
 the chain itself checks.
 
 **What if the site goes down?**

@@ -2,7 +2,9 @@
 // chain through it so the RPC key stays on the server. It passes only the methods the site uses; getProgramAccounts only
 // for the pof and pof_gate programs; signed transactions from a visitor's own wallet are relayed as they are (the proxy
 // cannot sign anything). Limits per caller address and warm instance. The upstream URL (with its key) is never echoed.
-//   upstream: SOLANA_RPC (mainnet) / SOLANA_RPC_DEVNET, else HELIUS_KEYS / HELIUS_API_KEY, else the public endpoint.
+//   upstream: SOLANA_RPC (mainnet) / SOLANA_RPC_DEVNET, else HELIUS_KEYS / HELIUS_API_KEY, else the public endpoint; a public node last.
+
+import { PUBLIC_NODE } from "./_nodes.js";
 
 const POF = process.env.POF_PROGRAM_ID || "pofP4QRRDXnmDN9CNYiAGHfwMEgM7sLWhVcUMpsbynT";
 const GATE = process.env.POF_GATE_PROGRAM_ID || "gatSToJMD8ZPLa85fKj6seYHUtYx4ah3ptZvLkisLPU";
@@ -10,7 +12,7 @@ const GATE = process.env.POF_GATE_PROGRAM_ID || "gatSToJMD8ZPLa85fKj6seYHUtYx4ah
 export const READ = new Set([
   "getSlot", "getBlockHeight", "getLatestBlockhash", "getAccountInfo", "getMultipleAccounts", "getBalance", "getSignatureStatuses",
   "getSignaturesForAddress", "getTransaction", "getMinimumBalanceForRentExemption", "getEpochInfo", "getVersion", "getHealth",
-  "getFeeForMessage", "getRecentPrioritizationFees", "getTokenAccountBalance", "getTokenAccountsByOwner", "isBlockhashValid",
+  "getFeeForMessage", "getRecentPerformanceSamples", "getRecentPrioritizationFees", "getTokenAccountBalance", "getTokenAccountsByOwner", "isBlockhashValid",
 ]);
 export const WRITE = new Set(["simulateTransaction", "sendTransaction"]);
 const GPA = new Set(["getProgramAccounts", "getProgramAccountsV2"]);
@@ -31,6 +33,7 @@ export function upstreams(env, net) {
   if (env.SOLANA_RPC) list.push(...String(env.SOLANA_RPC).split(",").map(s => s.trim()).filter(Boolean));
   list.push(...keys(env).map(x => `https://mainnet.helius-rpc.com/?api-key=${x}`));
   if (!list.length) list.push("https://api.mainnet-beta.solana.com");
+  else if (!list.every(u => /127\.0\.0\.1|localhost|devnet/.test(u))) list.push(PUBLIC_NODE);
   return list;
 }
 export const scrub = s => String(s).replace(/api-key=[^&\s"']+/gi, "api-key=…").replace(/https?:\/\/[^\s"']*helius[^\s"']*/gi, "the RPC");

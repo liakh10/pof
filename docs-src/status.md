@@ -39,7 +39,8 @@ deployment's own URL; never at the address a request claims in its Host header.
 ### Solana RPC (`rpc`)
 Asks every configured RPC node for its slot at `confirmed`. **Degraded** if a node does not answer, if the fastest answer
 takes more than 1,500 ms, or if one node is more than 150 slots behind another. **Down** if no node answers. Shows the
-number of nodes, how many answered, the fastest time, the highest slot and the spread.
+number of nodes, how many answered, the fastest time, the highest slot and the spread. The other checks read from the first node
+that answers, so one node that is out of requests degrades this line and leaves the rest working.
 
 ### The `pof` program (`program`)
 Reads `Config`. **Unknown** if the program has no Config on this network (not deployed yet). **Down** if certify and renew

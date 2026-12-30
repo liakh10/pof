@@ -59,7 +59,8 @@ deployment's own URL; never at the address a request claims in its Host header.<
 <h3 id="solana-rpc-rpc">Solana RPC (<code>rpc</code>)<a class="anchor" href="#solana-rpc-rpc" aria-label="Link to this section">#</a></h3>
 <p>Asks every configured RPC node for its slot at <code>confirmed</code>. <strong>Degraded</strong> if a node does not answer, if the fastest answer
 takes more than 1,500 ms, or if one node is more than 150 slots behind another. <strong>Down</strong> if no node answers. Shows the
-number of nodes, how many answered, the fastest time, the highest slot and the spread.</p>
+number of nodes, how many answered, the fastest time, the highest slot and the spread. The other checks read from the first node
+that answers, so one node that is out of requests degrades this line and leaves the rest working.</p>
 <h3 id="the-pof-program-program">The <code>pof</code> program (<code>program</code>)<a class="anchor" href="#the-pof-program-program" aria-label="Link to this section">#</a></h3>
 <p>Reads <code>Config</code>. <strong>Unknown</strong> if the program has no Config on this network (not deployed yet). <strong>Down</strong> if certify and renew
 are paused (<code>set_paused</code>). Shows the active Verifier key, the fee, <code>max_root_lag</code>,

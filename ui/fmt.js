@@ -1,7 +1,10 @@
 /* Formatting and tiny DOM helpers shared by every page. No fixed times anywhere: durations are counted in slots and
    shown as rounded spans ("about 4 min"); a date appears only when data is old ("as of 2026-11-25"). */
 
-export const SLOT_SECONDS = 0.22; // measured on mainnet 2026-12-30 (0.216); only for the rounded spans
+/* seconds a slot takes, only for the rounded spans: 0.22 was measured on mainnet 2026-12-30 (0.216); the slot clock (data.js) puts the
+   speed it measures on this page in its place */
+export let SLOT_SECONDS = 0.22;
+export const setSlotSeconds = v => { if (v > 0.02 && v < 2) SLOT_SECONDS = v; };
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

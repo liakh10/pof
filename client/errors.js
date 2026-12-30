@@ -1,7 +1,8 @@
 /* Every refusal a holder can meet on the way to a certificate, as one sentence that says what to do. Codes come from the
    Verifier (verifier/src), the Rings proxies (client/server/spr-proxy.js), the client itself and the chain's simulation.
    explain(error) → { code, title, action, retry, silent, waitSlots? }. The site shows title + action; it never shows a raw
-   stack. No fixed times: waits are in slots and rounded seconds at 0.4 s a slot. */
+   stack. No fixed times: waits are in slots, and in rounded seconds at the slot speed measured now. */
+import { slotSeconds } from './chain.js';
 const T = {
   // the wallet
   DECLINED: ['You declined in the wallet.', 'Nothing was sent. Start again when you are ready.', true],
@@ -90,7 +91,7 @@ export function explain(e) {
   const out = !t && e.human ? { code: code || 'NOT_SENT', title: msg, action: '', retry: false } : t ? { code, title: t[0], action: t[1], retry: t[2] } : { code: code || 'UNKNOWN', title: msg.slice(0, 160) || 'Something went wrong.', action: 'Try again.', retry: true };
   if (code === 'DECLINED') out.silent = true;
   const wait = e.details?.waitSlots ?? e.pick?.waitSlots;
-  if (wait) { out.waitSlots = wait; out.action = `Wait about ${Math.max(1, Math.round(wait * 0.4))} s (${wait} slots), then try again.`; }
+  if (wait) { out.waitSlots = wait; out.action = `Wait about ${Math.max(1, Math.round(wait * slotSeconds()))} s (${wait} slots), then try again.`; }
   return out;
 }
 export const CODES = Object.keys(T);

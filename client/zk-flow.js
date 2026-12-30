@@ -20,7 +20,7 @@
    sendVersioned. At most 3 notes by default; 4 (1,230 B over the table, no room for a priority fee) only with
    certify({ allowFourNotes: true }) and a lookup table. */
 import * as C from './core.js';
-import { rpc, account, slot as chainSlot } from './chain.js';
+import { rpc, account, slot as chainSlot, slotSeconds } from './chain.js';
 import ZK_IDL from './zk-idl.js';
 import * as Z from '../zk/js/zk.js';
 
@@ -424,7 +424,7 @@ export async function createZkFlow(pof, opts = {}) {
       const s = await certificateState(kit);
       if (s.status !== 'settling') { status('settled', { state: s.status }); return s; }
       status('settling', { remainingSlots: s.settleSlots, issuedSlot: String(s.issuedSlot) });
-      await new Promise(r => setTimeout(r, Math.min(tickMs, Math.max(300, s.settleSlots * 400))));
+      await new Promise(r => setTimeout(r, Math.min(tickMs, Math.max(300, s.settleSlots * slotSeconds() * 1000))));
     }
   }
   const badgeSigner = kit => { const k = C.spr.SigningKey.fromEd25519Bytes(C.unhex(kit.badgeSecret, 32)); return { publicKey: kit.subject.value, sign: m => k.sign(new Uint8Array(m)) }; };

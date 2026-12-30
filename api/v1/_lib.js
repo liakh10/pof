@@ -1,5 +1,6 @@
 // Shared server helpers for /v1, the hosted MCP endpoint and the bots. Everything reads the chain through @pof/sdk.
 import * as sdk from "../../sdk/dist/index.js";
+import { nodes, rotating } from "../_nodes.js";
 import { LogMirror } from "./_logmirror.js";
 
 export { sdk };
@@ -22,10 +23,10 @@ export function setClient(c) {
 export function getClient(env = process.env) {
   if (injected) return injected;
   if (cached) return cached;
-  const rpc = env.SOLANA_RPC || env.RPC_URL;
-  if (!rpc) throw new HttpError(503, "rpc_not_configured", "the server has no Solana RPC configured (SOLANA_RPC)");
+  const urls = nodes(env);
+  if (!urls.length) throw new HttpError(503, "rpc_not_configured", "the server has no Solana RPC configured (SOLANA_RPC)");
   cached = new sdk.PofClient({
-    rpc: new sdk.Rpc(rpc, { commitment: "confirmed", timeoutMs: 15_000 }),
+    rpc: new sdk.Rpc(urls[0], { commitment: "confirmed", timeoutMs: 15_000, fetch: rotating(urls) }),
     programId: env.POF_PROGRAM_ID || undefined,
     gateProgramId: env.POF_GATE_PROGRAM_ID || undefined,
     // an operator who sets POF_PROGRAM_ID in env runs another deployment on purpose

@@ -122,6 +122,7 @@ async function world(o = {}) {
   }
 
   const d = S.depsFromEnv({ SOLANA_RPC: RPC, HELIUS_API_KEY: KEY, HELIUS_SPR_URL: SPR, POF_KEEPER_LIVE: o.keeperLive ? "1" : "", ...(o.internal ? { POF_INTERNAL_SECRET: o.internal } : {}) }, ORIGIN);
+  d.rpcUrls = [RPC]; // one node, unless a test adds more
   d.fetch = fetchFake;
   d.store = o.store ?? new S.MemoryStatusStore();
   if (o.keeperLast) await d.store.putJson("keeper/last-scan.json", o.keeperLast);
@@ -333,4 +334,26 @@ test("log reads carry x-pof-internal (POF_INTERNAL_SECRET) to our own origin onl
   const none = await world({ anchored: 4 });
   await S.runChecks(none.d);
   assert.ok(none.seen.every((x) => !("x-pof-internal" in x.headers)), "no header when the secret is unset");
+});
+
+test("one exhausted node: the reads fall over to the next, and the rpc check says so", async () => {
+  const { d, calls } = await world({ anchored: 4 });
+  const real = d.fetch, spent = "https://spent.test/?api-key=SPENT";
+  d.rpcUrls = [spent, ...d.rpcUrls.filter((u) => u === RPC)];
+  d.fetch = async (url, init) => (String(url) === spent ? { ok: false, status: 429, json: async () => ({}) } : real(url, init));
+  const run = await S.runChecks(d);
+  const c = byId(run);
+  assert.equal(c.rpc.state, "degraded");
+  assert.equal(c.rpc.summary, "1 of 2 nodes did not answer");
+  for (const id of ["program", "rings_tree", "rings_indexer", "relayer", "log"]) assert.equal(c[id].state, "ok", `${id}: ${c[id].summary}`);
+  assert.ok(!JSON.stringify(run).includes("SPENT"));
+  assert.ok(calls.length > 0);
+});
+
+test("the nodes: own list, then the key pool, then a public one; another network gets no spare", async () => {
+  const { nodes, heliusKeys, PUBLIC_NODE } = await import("../../_nodes.js");
+  assert.deepEqual(nodes({ SOLANA_RPC: "https://a.test, https://b.test", HELIUS_KEYS: "k1,k2" }), ["https://a.test", "https://b.test", "https://mainnet.helius-rpc.com/?api-key=k1", "https://mainnet.helius-rpc.com/?api-key=k2", PUBLIC_NODE]);
+  assert.deepEqual(nodes({ SOLANA_RPC: "http://127.0.0.1:8899", HELIUS_KEYS: "k1" }), ["http://127.0.0.1:8899"]);
+  assert.deepEqual(nodes({}), []);
+  assert.deepEqual(heliusKeys({ HELIUS_API_KEY: "a", HELIUS_KEYS: "a,b" }), ["a", "b"]);
 });

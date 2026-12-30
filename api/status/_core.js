@@ -8,6 +8,7 @@
 // GET /api/status/sample   cron only (Bearer CRON_SECRET): run the checks and store one sample in Vercel Blob
 import { createRequire } from "node:module";
 import * as sdk from "../../sdk/dist/index.js";
+import { heliusKeys, nodes, rotating } from "../_nodes.js";
 
 const require = createRequire(import.meta.url);
 /** The published Verifier build (its sha256 is the bundle hash every attestation and log entry carries). */
@@ -117,15 +118,15 @@ export function selfOrigin(env = process.env, requestOrigin = "") {
 
 /** Env → the dependencies of one run. Tests build their own. */
 export function depsFromEnv(env = process.env, origin = "") {
-  const rpcUrls = [...new Set(String(env.SOLANA_RPC || env.RPC_URL || "").split(",").map((s) => s.trim()).filter(Boolean))];
+  const rpcUrls = nodes(env);
   const programId = env.POF_PROGRAM || env.POF_PROGRAM_ID || sdk.POF_PROGRAM_ID;
   const f = globalThis.fetch;
-  const heliusKey = env.HELIUS_API_KEY || String(env.HELIUS_KEYS || "").split(",").map((s) => s.trim()).filter(Boolean)[0] || "";
+  const keys = heliusKeys(env);
   return {
     fetch: f,
     rpcUrls,
     programId,
-    indexer: heliusKey ? { url: (env.HELIUS_SPR_URL || "https://mainnet.helius-rpc.com/v1/spr").replace(/\/+$/, ""), apiKey: heliusKey } : null,
+    indexer: keys.length ? { url: (env.HELIUS_SPR_URL || "https://mainnet.helius-rpc.com/v1/spr").replace(/\/+$/, ""), apiKeys: keys } : null,
     origin: selfOrigin(env, origin),
     keeperLive: env.POF_KEEPER_LIVE === "1",
     internalSecret: env.POF_INTERNAL_SECRET || null,
@@ -138,7 +139,7 @@ export function depsFromEnv(env = process.env, origin = "") {
 
 function client(d) {
   if (!d.rpcUrls.length) return null;
-  return new sdk.PofClient({ rpc: new sdk.Rpc(d.rpcUrls[0], { commitment: "confirmed", timeoutMs: 8_000, fetch: d.fetch }), programId: d.programId });
+  return new sdk.PofClient({ rpc: new sdk.Rpc(d.rpcUrls[0], { commitment: "confirmed", timeoutMs: 9_000, fetch: rotating(d.rpcUrls, d.fetch) }), programId: d.programId });
 }
 
 async function getJson(d, path) {
@@ -194,7 +195,7 @@ async function checkProgram(d, ctx) {
 
 async function readTree(d, ctx) {
   if (ctx.tree) return ctx.tree;
-  const { result } = await rpcCall(d.fetch, d.rpcUrls[0], "getAccountInfo", [RINGS_TREE, { encoding: "base64", commitment: "confirmed" }]);
+  const { result } = await rpcCall(rotating(d.rpcUrls, d.fetch), d.rpcUrls[0], "getAccountInfo", [RINGS_TREE, { encoding: "base64", commitment: "confirmed" }]);
   if (!result?.value) throw new Error("the Rings tree account was not found on this network");
   if (result.value.owner !== RINGS_PROGRAM) throw new Error("the Rings tree account is not owned by the Rings program");
   ctx.tree = { ...decodeTree(new Uint8Array(Buffer.from(result.value.data[0], "base64"))), readSlot: Number(result.context.slot) };
@@ -220,8 +221,8 @@ async function checkIndexer(d, ctx) {
   const probe = new Uint8Array(32);
   probe[31] = 7;
   const leaf = sdk.encodeBase58(probe);
-  const url = `${d.indexer.url}/getNonInclusionProofs?api-key=${encodeURIComponent(d.indexer.apiKey)}`;
-  const { result, ms } = await rpcCall(d.fetch, url, "getNonInclusionProofs", { treeAccount: RINGS_TREE, leaves: [leaf] });
+  const urls = d.indexer.apiKeys.map((k) => `${d.indexer.url}/getNonInclusionProofs?api-key=${encodeURIComponent(k)}`);
+  const { result, ms } = await rpcCall(rotating(urls, d.fetch), urls[0], "getNonInclusionProofs", { treeAccount: RINGS_TREE, leaves: [leaf] });
   const p = result?.proofs?.[0];
   if (!p) throw new Error("the indexer returned no proof");
   const t = await readTree(d, ctx);
@@ -255,7 +256,7 @@ async function checkRelayer(d, ctx) {
   const addr = ctx.config?.relayer || ctx.verifier?.relayer || null;
   if (!addr || addr === sdk.SYSTEM_PROGRAM_ID) return check("relayer", "Relayer balance", "unknown", "no relayer configured");
   if (!d.rpcUrls.length) return check("relayer", "Relayer balance", "unknown", "no RPC configured");
-  const { result } = await rpcCall(d.fetch, d.rpcUrls[0], "getBalance", [addr, { commitment: "confirmed" }]);
+  const { result } = await rpcCall(rotating(d.rpcUrls, d.fetch), d.rpcUrls[0], "getBalance", [addr, { commitment: "confirmed" }]);
   const lamports = Number(result?.value ?? result ?? 0);
   const b = band(lamports, d.limits);
   const m = { band: b.band, range: b.range };
