@@ -23,6 +23,10 @@
      6. LIVE: true pushed; a commit is pushed even when nothing changed, so production always redeploys
    Nothing optional is spent: no dev buy, no certificate, no room from the dev.
 
+   --program-only does step 1 and ends: it reads no CA, writes no file, pushes nothing and leaves the crons parked. It is for the day
+   before, when there is no coin yet (run-launch.sh <slug> --program); the full run later finds both programs and the config and goes on from
+   there. Repeated, it says "nothing to do". launch-cut.py uses the flag only because of the next line, so the line goes when the flag goes:
+launch-cut: --program-only
      node program/launch.mjs --keypair ~/keys/pof-dev.json [--ca <CA>]
      node program/launch.mjs --dry --as <dev pubkey>        what it would do, nothing sent
      --url http://127.0.0.1:50899 [--config <file>] [--host http://127.0.0.1:<port>] [--verifier <pubkey>] [--relayer <pubkey>] is a
@@ -95,15 +99,16 @@ else { try { signer = loadKey(devFile); } catch { console.log('\n  could not rea
    until their CA is in config.js (or --ca). Only the local rehearsal makes a coin of its own. */
 const isAddr = v => { try { return new PublicKey(v).toBytes().length === 32; } catch { return false; } };
 const givenCa = flag('ca', '') || cfgField('CA');
-if (!LOCAL && !isAddr(givenCa)) { console.log(`\n  STOPPED: no CA in config.js${givenCa && givenCa !== 'SOON' ? ' (what is there is not an address)' : ''}. The coin is created by its owner on pump.fun: put the address the create form gives into config.js, then run the same command again. Nothing was sent.\n`); process.exit(1); }
-if (!LOCAL) {
+if (!LOCAL && !has('program-only') && !isAddr(givenCa)) { console.log(`\n  STOPPED: no CA in config.js${givenCa && givenCa !== 'SOON' ? ' (what is there is not an address)' : ''}. The coin is created by its owner on pump.fun: put the address the create form gives into config.js, then run the same command again. Nothing was sent.\n`); process.exit(1); }
+if (!LOCAL && !has('program-only')) {
   const c = await conn.getAccountInfo(P.bondingCurvePda(new PublicKey(givenCa)), 'confirmed');
-  if (c && !new PublicKey(c.data.subarray(49, 81)).equals(dev)) { console.log(`\n  STOPPED: ${givenCa} already exists on pump.fun and its creator is not this wallet. Nothing was sent.\n`); process.exit(1); }
+  // SOL sent to that address beforehand is not a coin
+  if (c && c.owner.equals(P.PUMP_PROGRAM_ID) && c.data.length >= 83 && !new PublicKey(c.data.subarray(49, 81)).equals(dev)) { console.log(`\n  STOPPED: ${givenCa} already exists on pump.fun and its creator is not this wallet. Nothing was sent.\n`); process.exit(1); }
 }
 
 // launch step 0: crons parked until launch (vercel.crons.json) go back into vercel.json, pushed and deployed before anything else
 // POF parks its crons as { note, crons: [{ path, schedule, owner, what }] }; Vercel takes { path, schedule } only, restoreCrons a list
-{
+if (!has('program-only')) {
   const parkedFile = path.join(SITE, 'vercel.crons.json');
   if (!DRY && !NO_PUSH && fs.existsSync(parkedFile)) {
     const j = JSON.parse(fs.readFileSync(parkedFile, 'utf8'));
@@ -159,7 +164,8 @@ const VERIFIER = flag('verifier', '') ? new PublicKey(flag('verifier')) : pubOf(
 const RELAYER = flag('relayer', '') ? new PublicKey(flag('relayer')) : pubOf('~/.config/pof/relayer.json');
 if (!VERIFIER || !RELAYER) { console.log('  no Verifier or relayer key: run node verifier/scripts/keys.mjs (or pass --verifier and --relayer)\n'); process.exit(1); }
 console.log(`  verifier ${VERIFIER.toBase58()} · relayer ${RELAYER.toBase58()}`);
-const authorityOf = async id => { const p = await conn.getAccountInfo(id); if (!p) return undefined; const pd = await conn.getAccountInfo(new PublicKey(p.data.subarray(4, 36))); return pd && pd.data[12] === 1 ? new PublicKey(pd.data.subarray(13, 45)) : null; };
+const authorityOf = async id => { const p = await conn.getAccountInfo(id); if (!p || !p.executable) return undefined; /* a stranger's SOL there is not the program: sol-ops moves it off */ const pd = await conn.getAccountInfo(new PublicKey(p.data.subarray(4, 36))); return pd && pd.data[12] === 1 ? new PublicKey(pd.data.subarray(13, 45)) : null; };
+let did = false; // something was uploaded or initialised in this run
 for (const [name, id] of [['pof_gate', q.GATE], ['pof', q.PID]]) {
   let auth = await authorityOf(id);
   if (auth === undefined) {
@@ -167,9 +173,12 @@ for (const [name, id] of [['pof_gate', q.GATE], ['pof', q.PID]]) {
     const rent = await conn.getMinimumBalanceForRentExemption(so + 45) + await conn.getMinimumBalanceForRentExemption(36);
     if (DRY) { console.log(`  ${name}: would be deployed by sol-ops (${(so / 1024).toFixed(0)} KB, ${sol(rent)} SOL rent)`); continue; }
     console.log(`  ${t()}  sol-ops deploy ${name} (${(so / 1024).toFixed(0)} KB, ${sol(rent)} SOL rent)…`);
+    did = true;
     const r = solOps('deploy', name, devFile, url);
     console.log(r.tail);
     auth = await authorityOf(id);
+    // a node a few slots behind may not show it right after
+    for (let i = 0; r.status === 0 && i < 20 && !auth; i++) { await sleep(1500); auth = await authorityOf(id); }
     if (r.status !== 0 || auth === undefined) { console.log(`  the deploy of ${name} did not finish: run the same command again (it resumes)\n`); process.exit(1); }
     // a program becomes callable from the slot after its deployment
     const pd = await conn.getAccountInfo(new PublicKey((await conn.getAccountInfo(id)).data.subarray(4, 36)));
@@ -179,16 +188,21 @@ for (const [name, id] of [['pof_gate', q.GATE], ['pof', q.PID]]) {
   }
   if (!auth || !auth.equals(dev)) { console.log(`  this wallet is not ${name}'s upgrade authority (${auth ? auth.toBase58() : 'none'}): stopped\n`); process.exit(1); }
 }
-const readConfig = async () => { const a = await conn.getAccountInfo(q.K.config, 'confirmed'); return a ? q.P.decodeAccount('Config', a.data) : null; };
+const readConfig = async () => { const a = await conn.getAccountInfo(q.K.config, 'confirmed'); return a && a.owner.equals(q.PID) ? q.P.decodeAccount('Config', a.data) : null; }; // a stranger's SOL there is not the config
 let h = await readConfig();
 if (!h) {
   if (DRY) console.log(`  init_config(verifier, relayer, dev = this wallet) would run`);
-  else { await send([q.P.ix('init_config', { verifier: VERIFIER, relayer: RELAYER, dev }, { admin: dev })], 'init_config: the Verifier and relayer keys, fees to the dev, the launch parameters', { units: 200_000 }); h = await readConfig(); }
+  else { await send([q.P.ix('init_config', { verifier: VERIFIER, relayer: RELAYER, dev }, { admin: dev })], 'init_config: the Verifier and relayer keys, fees to the dev, the launch parameters', { units: 200_000 }); did = true; h = await readConfig(); for (let i = 0; i < 20 && !h; i++) { await sleep(1500); h = await readConfig(); } }
 }
 if (h) {
   if (h.admin !== dev.toBase58()) { console.log(`  the admin is ${h.admin}, not this wallet: stopped\n`); process.exit(1); }
   if (h.verifier !== VERIFIER.toBase58() || h.relayer !== RELAYER.toBase58()) { console.log(`  STOPPED: the config names verifier ${h.verifier} and relayer ${h.relayer}, but this machine's keys are ${VERIFIER.toBase58()} and ${RELAYER.toBase58()}. Certificates signed by this Verifier would be refused. Bring the right ~/.config/pof keys (or rotate with set_verifier, which waits the rotation delay), then run again.\n`); process.exit(1); }
   console.log(`  config: verifier ${h.verifier.slice(0, 8)}…, relayer ${h.relayer.slice(0, 8)}…, fee ${sol(h.params.fee_lamports)} SOL, fees to ${h.dev === dev.toBase58() ? 'the dev' : h.dev}`);
+}
+if (has('program-only')) {
+  if (!DRY && !h) { console.log('  the config does not show on chain yet: run the same command again (it skips what is done)\n'); process.exit(1); }
+  console.log(DRY ? '\n  simulation of the program step only\n' : `\n  ${did ? '' : 'nothing to do: '}both programs are on chain, the config is made, and this wallet is the admin and the upgrade authority of both. No coin was made or looked for${did ? await spentSoFar() : ''}\n`);
+  process.exit(0);
 }
 const prog = h;
 
@@ -309,7 +323,11 @@ if (!(await curveInfo())) {
     await send(ixs, `$${TICKER} created on pump.fun, creator fees 100% to the dev${BUY ? `, first buy ${BUY / LAMPORTS_PER_SOL} SOL` : ''}`, { extra: [mintKp], units: 400_000 });
   }
 }
-const curve = await curveInfo();
+// the wait above has seen the coin; a node a few slots behind may answer with nothing now: ask again, never go on without the creator check
+let curve = await curveInfo().catch(() => null);
+if (!curve && !DRY) console.log('  the node does not show the coin yet, asking again for up to 90 seconds…');
+for (const end = Date.now() + 90_000; !curve && !DRY && Date.now() < end;) { await sleep(1000); curve = await curveInfo().catch(() => null); }
+if (!curve && !DRY) { console.log('  the node stopped showing the coin right after its create, so its creator was not checked. Nothing is lost: run the same command again. Stopped\n'); process.exit(1); }
 if (curve) {
   const creator = new PublicKey(curve.data.subarray(49, 81));
   if (!creator.equals(dev)) { console.log(`  $${TICKER}'s creator is ${creator.toBase58()}, not this wallet: stopped\n`); process.exit(1); }
