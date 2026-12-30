@@ -2,6 +2,9 @@
 // (SOLANA_RPC, a comma list), then the Helius keys of the pool, then a public node. A node that is out of requests, down or
 // silent passes the call on; an answer of the chain is returned at once, also when it is a refusal.
 export const PUBLIC_NODE = "https://solana-rpc.publicnode.com";
+/** The public node keeps only recent blocks and answers an older question with nothing, which would read as "no record": it is
+ *  never asked for history. */
+export const history = (body) => /"method"\s*:\s*"get(SignaturesForAddress|Transaction|Block|Blocks|BlockTime)"/.test(String(body || ""));
 const list = (v) => String(v || "").split(",").map((s) => s.trim()).filter(Boolean);
 export const heliusKeys = (env) => [...new Set([...list(env.HELIUS_API_KEY), ...list(env.HELIUS_KEYS)])];
 
@@ -19,8 +22,11 @@ export function rotating(urls, fetchImpl = (...a) => fetch(...a), perNodeMs = 4_
   let first = 0;
   return async (_url, init = {}) => {
     let last = null, error = null;
+    const past = history(init.body);
     for (let i = 0; i < urls.length; i++) {
-      const at = (first + i) % urls.length, ctl = new AbortController(), t = setTimeout(() => ctl.abort(), perNodeMs);
+      const at = (first + i) % urls.length;
+      if (past && urls[at] === PUBLIC_NODE) continue;
+      const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), perNodeMs);
       const stop = () => ctl.abort();
       init.signal?.addEventListener("abort", stop, { once: true });
       try {

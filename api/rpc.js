@@ -4,7 +4,7 @@
 // cannot sign anything). Limits per caller address and warm instance. The upstream URL (with its key) is never echoed.
 //   upstream: SOLANA_RPC (mainnet) / SOLANA_RPC_DEVNET, else HELIUS_KEYS / HELIUS_API_KEY, else the public endpoint; a public node last.
 
-import { PUBLIC_NODE } from "./_nodes.js";
+import { PUBLIC_NODE, history } from "./_nodes.js";
 
 const POF = process.env.POF_PROGRAM_ID || "pofP4QRRDXnmDN9CNYiAGHfwMEgM7sLWhVcUMpsbynT";
 const GATE = process.env.POF_GATE_PROGRAM_ID || "gatSToJMD8ZPLa85fKj6seYHUtYx4ah3ptZvLkisLPU";
@@ -86,7 +86,7 @@ export function notServed(text) {
 }
 
 export async function forward(text, env, net, fetchImpl = fetch) {
-  const ups = upstreams(env, net);
+  const ups = upstreams(env, net).filter(u => u !== PUBLIC_NODE || !history(text));
   let last = null, refused = null;
   for (let i = 0; i < ups.length; i++) {
     try {

@@ -357,3 +357,15 @@ test("the nodes: own list, then the key pool, then a public one; another network
   assert.deepEqual(nodes({}), []);
   assert.deepEqual(heliusKeys({ HELIUS_API_KEY: "a", HELIUS_KEYS: "a,b" }), ["a", "b"]);
 });
+
+test("the public node is never asked for history: it would answer an old question with nothing", async () => {
+  const { rotating, PUBLIC_NODE } = await import("../../_nodes.js"), { forward } = await import("../../rpc.js");
+  const asked = [], f = async (u) => { asked.push(u); return { status: u === PUBLIC_NODE ? 200 : 429, ok: u === PUBLIC_NODE, text: async () => "{}", json: async () => ({ result: 1 }) }; };
+  const body = (method) => JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: [] });
+  const get = rotating(["https://a.test", PUBLIC_NODE], f);
+  assert.equal((await get("", { body: body("getSignaturesForAddress") })).status, 429);
+  assert.equal((await get("", { body: body("getSlot") })).status, 200);
+  assert.deepEqual(asked, ["https://a.test", "https://a.test", PUBLIC_NODE]);
+  assert.equal((await forward(body("getTransaction"), { SOLANA_RPC: "https://a.test" }, "mainnet", f)).status, 502);
+  assert.equal((await forward(body("getSlot"), { SOLANA_RPC: "https://a.test" }, "mainnet", f)).status, 200);
+});
