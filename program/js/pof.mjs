@@ -134,8 +134,12 @@ export function makePof(web3) {
     }
     const evs = (idl.events || []).map(e => ({ name: e.name, disc: Buffer.from(e.discriminator) }));
     function events(logs) {
-      const out = [];
+      const out = [], running = [];
       for (const l of logs || []) {
+        const run = /^Program (\S+) invoke \[\d+\]/.exec(l);
+        if (run) { running.push(run[1]); continue; }
+        if (/^Program \S+ (success|failed)/.test(l)) { running.pop(); continue; }
+        if (running[running.length - 1] !== idl.address) continue; // any program can write the same bytes into the same transaction
         const m = /^Program data: (.+)$/.exec(l); if (!m) continue;
         const b = Buffer.from(m[1], 'base64');
         const e = evs.find(x => b.subarray(0, 8).equals(x.disc));

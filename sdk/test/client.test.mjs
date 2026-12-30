@@ -184,7 +184,10 @@ test("verifierKeys: Config keys, plus every key VerifierSet events ever named (h
   assert.equal(h.rpcCalls, 1 + 1 + 4, "config, one signature page, four transactions");
   const fc = await client.verifierKeys({ fromCertificates: true });
   assert.ok(fc.all.includes("11111111111111111111111111111111") === false);
-  assert.equal(sdk.decodeEvents([ev(old, cur), "Program data: !!!", "nothing"]).length, 1);
+  assert.equal(sdk.decodeEvents([inv, ev(old, cur), "Program data: !!!", "nothing"]).length, 1);
+  const other = "Program 11111111111111111111111111111111";
+  assert.equal(sdk.decodeEvents([inv, other + " invoke [2]", ev(old, cur), other + " success", ev(old, cur)]).length, 1, "another program wrote the same bytes");
+  assert.equal(sdk.decodeEvents([ev(old, cur)]).length, 0);
 });
 
 test("status 4 voided, a certificate signed by a revoked verifier key, and a zk certificate still settling", async () => {
