@@ -37,7 +37,9 @@ const send = makeSender(conn, dev, { local: LOCAL, dry: DRY, signer });
 const start = DRY ? 0 : await conn.getBalance(dev, 'confirmed');
 console.log(`\n  Proof of Funds wind-down · pof ${q.PID.toBase58()} · pof_gate ${q.GATE.toBase58()}\n  dev ${dev.toBase58()}${DRY ? ' (simulation)' : ''}${LOCAL ? ' · local' : ''}`);
 
-const cfgInfo = await conn.getAccountInfo(q.K.config);
+// plain SOL sent to an address of the program is not its account
+const ours = a => (a && a.owner.equals(q.PID) ? a : null);
+const cfgInfo = ours(await conn.getAccountInfo(q.K.config));
 const cfg = cfgInfo ? q.P.decodeAccount('Config', cfgInfo.data) : null;
 if (cfg && cfg.admin !== dev.toBase58()) { console.log(`  the admin is ${cfg.admin}, not this wallet: stopped\n`); process.exit(1); }
 /* A list that could not be read stops the run: it never counts as empty. V2 (paged) first, the old name only where V2 is not served. */
@@ -74,7 +76,9 @@ if (cfg) {
   for (const l of await list(q.PID, q.P, 'NoteLock')) await run([q.P.ix('release_note_lock', {}, { lock: l.address, certificate: new PublicKey(l.certificate), payer: new PublicKey(l.payer) })], `release note lock ${l.address.toBase58().slice(0, 8)}…: rent back to ${l.payer.slice(0, 8)}…`);
   for (const o of await list(q.PID, q.P, 'ZkOwner')) await run([q.P.ix('close_owner_record', {}, { owner_record: o.address, payer: new PublicKey(o.payer) })], `close owner record ${o.address.toBase58().slice(0, 8)}…: rent back to ${o.payer.slice(0, 8)}…`);
   const zkAddr = q.pda([Buffer.from('zk')]), regAddr = q.pda([Buffer.from('zkreg')]);
-  if (await conn.getAccountInfo(zkAddr)) await run([q.P.ix('close_zk', {}, { admin: dev, zk: zkAddr, registry: regAddr })], 'close_zk: the ZkConfig and the owner registry closed, their rent to the dev');
+  if (ours(await conn.getAccountInfo(zkAddr))) await run([q.P.ix('close_zk', {}, { admin: dev, zk: zkAddr, registry: regAddr })], 'close_zk: the ZkConfig and the owner registry closed, their rent to the dev');
+  // registering stays open until the registry is gone: an owner record made since the first list could never be closed after the config
+  for (const o of await list(q.PID, q.P, 'ZkOwner')) await run([q.P.ix('close_owner_record', {}, { owner_record: o.address, payer: new PublicKey(o.payer) })], `close owner record ${o.address.toBase58().slice(0, 8)}…: rent back to ${o.payer.slice(0, 8)}…`);
 }
 /* 2b: staged revoke paths left behind (each rent back to its revoker) */
 if (cfg) for (const b of await list(q.PID, q.P, 'PathBuffer')) await run([q.P.ix('close_path', {}, { caller: dev, buffer: b.address, revoker: new PublicKey(b.revoker) })], `close a staged revoke path ${b.address.toBase58().slice(0, 8)}…: rent back to ${b.revoker.slice(0, 8)}…`);
@@ -103,7 +107,7 @@ if (!cfg && !members.length && !rooms.length) console.log('  no POF state on cha
 /* 7: only when both programs are proven empty. A program closed over a live account locks that account's rent for good */
 if (!has('keep-programs')) {
   if (!DRY) for (const [name, id] of [['pof_gate', q.GATE], ['pof', q.PID]]) {
-    const left = await readAll(id);
+    const left = (await readAll(id)).filter(x => x.data.some(b => b)); // all zeros: an empty account a stranger assigned, with nothing of ours in it
     if (left.length) { console.log(`\n  STOPPED: ${name} still owns ${left.length} account(s) with rent inside, so no program is closed. Run the same command again\n`); process.exit(1); }
   }
   for (const name of ['pof_gate', 'pof']) {
