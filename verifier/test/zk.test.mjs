@@ -86,3 +86,27 @@ test('scanZk: opens every live zk certificate, revokes the spent note with its l
   const again = await keeper.scanZk();
   assert.equal(again.revoked.length, 0); assert.ok(again.errors.some(e => /no revocation key for epoch 0/.test(e)));
 });
+
+test('the locks on chain: every page of the paged list is read, the old name only when the paged one is not served, a cut list is an error', async () => {
+  const http = await import('node:http'), web3 = await import('@solana/web3.js'), K = Z.escrowKeypair();
+  const row = n => ({ pubkey: V.toB58(new Uint8Array(32).fill(n)), account: { owner: V.PROGRAM_ID, lamports: 1, executable: false, rentEpoch: 0, space: V.zk.NOTE_LOCK_SIZE, data: [Buffer.from(makeLock(K, BigInt(n), 0, new Uint8Array(32).fill(9))).toString('base64'), 'base64'] } });
+  let mode, asked;
+  const srv = http.createServer(async (q, r) => {
+    let s = ''; for await (const c of q) s += c;
+    const j = JSON.parse(s), more = j.params[1].paginationKey, old = j.method === 'getProgramAccounts';
+    asked.push(j.method); assert.equal(j.params[1].filters[0].dataSize, V.zk.NOTE_LOCK_SIZE);
+    const a = mode === 'old' && !old ? { error: { code: -32601, message: 'Method not found' } } : mode === 'cut' && more ? { error: { code: -32005, message: 'busy' } }
+      : { result: old ? [row(7)] : { context: { slot: 1 }, value: { accounts: [row(more ? 2 : 1)], paginationKey: more ? null : 'two' } } };
+    r.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: j.id, ...a }));
+  });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  try {
+    const chain = await V.makeProgramChain({ web3, rpcUrl: `http://127.0.0.1:${srv.address().port}`, programId: V.PROGRAM_ID, relayer: V.signerFromSeed(new Uint8Array(32).fill(3)), verifier: V.signerFromSeed(new Uint8Array(32).fill(4)), rings: null });
+    const read = m => { mode = m; asked = []; return chain.zkLocks(); };
+    assert.deepEqual((await read('paged')).map(l => l.address), [row(1).pubkey, row(2).pubkey]);
+    assert.deepEqual(asked, ['getProgramAccountsV2', 'getProgramAccountsV2']);
+    assert.deepEqual((await read('old')).map(l => l.address), [row(7).pubkey]);
+    await assert.rejects(read('cut'), /busy/);
+    assert.ok(!asked.includes('getProgramAccounts'), 'a busy node is not a reason for the old name');
+  } finally { srv.close(); }
+});

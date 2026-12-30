@@ -55,6 +55,33 @@ export function ixData(name: string, args: Record<string, any>): Buffer {
 }
 export const PROGRAM_ID: string = idl.address;
 
+/** a program's accounts, whole or an error (as client/zk-flow.js): the paged getProgramAccountsV2 first, the old name, which
+ *  Agave 5.0 drops, only when the node does not serve the paged one; a list cut short is never returned as whole */
+export async function listAccounts(programId: string, filters: any[], call: (method: string, params: any[]) => Promise<any>): Promise<any[]> {
+  const base = { encoding: 'base64', commitment: 'confirmed', filters };
+  const ask = async (method: string, params: any[]) => {
+    const r = await call(method, params);
+    if (r?.error) throw Object.assign(new Error(`${method}: ${r.error.message}`), { code: r.error.code });
+    return r?.result;
+  };
+  const rows = new Map<string, any>();
+  try {
+    for (let key: string | null = null, n = 0; ; n++) {
+      if (n >= 200) throw new Error('the list of accounts does not end');
+      const r: any = await ask('getProgramAccountsV2', [programId, { ...base, limit: 1000, ...(key ? { paginationKey: key } : {}) }]);
+      const page: any = r && r.value && !Array.isArray(r.value) ? r.value : r;
+      if (!page || !Array.isArray(page.accounts)) throw new Error('the node answered with something that is not a list');
+      for (const a of page.accounts) rows.set(a.pubkey, a);
+      if (!page.paginationKey) return [...rows.values()];
+      if (page.paginationKey === key) throw new Error('the node repeats the same page');
+      key = page.paginationKey;
+    }
+  } catch (e: any) { if (e.code !== -32601 && e.code !== -32010 && !/method not found|personal token|excluded from account secondary indexes/i.test(String(e.message))) throw e; }
+  const r = await ask('getProgramAccounts', [programId, base]);
+  if (!Array.isArray(r)) throw new Error('the node answered with something that is not a list');
+  return r;
+}
+
 export async function makeProgramChain(o: { web3: any; rpcUrl: string; programId: string; relayer: Signer; verifier: Signer; rings: RingsSource | null; commitment?: string }): Promise<PofChain> {
   const { Connection, PublicKey, Keypair, Transaction, TransactionInstruction, SystemProgram, Ed25519Program, SYSVAR_INSTRUCTIONS_PUBKEY } = o.web3;
   const conn = new Connection(o.rpcUrl, o.commitment || 'confirmed');
@@ -225,8 +252,8 @@ export async function makeProgramChain(o: { web3: any; rpcUrl: string; programId
     },
     zkConfig: pda([Buffer.from('zk')]).toBase58(),
     async zkLocks() {
-      const rows: any[] = await conn.getProgramAccounts(PID, { commitment: 'confirmed', filters: [{ dataSize: NOTE_LOCK_SIZE }, { memcmp: { offset: 0, bytes: toB58(NOTE_LOCK_DISC) } }] });
-      return rows.map(r => decodeNoteLock(r.pubkey.toBase58(), new Uint8Array(r.account.data)));
+      const rows = await listAccounts(o.programId, [{ dataSize: NOTE_LOCK_SIZE }, { memcmp: { offset: 0, bytes: toB58(NOTE_LOCK_DISC) } }], (m, p) => (conn as any)._rpcRequest(m, p));
+      return rows.map(r => decodeNoteLock(r.pubkey, new Uint8Array(Buffer.from(r.account.data[0], 'base64'))));
     },
     async certificatesAt(addresses) {
       const out: (CertificateView | null)[] = [];
