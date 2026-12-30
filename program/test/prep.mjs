@@ -102,7 +102,7 @@ fs.writeFileSync(path.join(run, 'programs.txt'), [...programs].join('\n') + '\n'
 fs.mkdirSync(path.join(run, 'programs'), { recursive: true });
 for (const p of programs) {
   const out = path.join(run, 'programs', p + '.so');
-  for (const u of ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com', conn.rpcEndpoint]) {
+  for (const u of ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com', spawnSync('node', [process.env.HOME + '/Desktop/sol/_solkit/ops/main-node.mjs'], { encoding: 'utf8' }).stdout.trim()]) {
     if (spawnSync('solana', ['program', 'dump', '-u', u, p, out], { encoding: 'utf8' }).status === 0) break;
     await sleep(3000);
   }
