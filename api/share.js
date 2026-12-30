@@ -15,7 +15,7 @@ export function withTags(html, { origin, subject, title, description }) {
   const enc = encodeURIComponent(subject);
   const url = `${origin}/c/${enc}`;
   const img = `${origin}/api/card/${enc}.png`;
-  const set = (re, val) => { html = html.replace(re, val); };
+  const set = (re, val) => { html = html.replace(re, () => val); }; // a function: "$" in a subject is only a dollar sign
   set(/<title>[^<]*<\/title>/, `<title>${esc(title)} · Proof of Funds</title>`);
   set(/<link rel="canonical" href="[^"]*">/, `<link rel="canonical" href="${esc(url)}">`);
   set(/<meta property="og:title" content="[^"]*">/, `<meta property="og:title" content="${esc(title)}">`);
