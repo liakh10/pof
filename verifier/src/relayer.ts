@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import { PofError, fromB58, hex, unhex } from './codec.js';
 import { ATTESTATION_LEN, decodeAttestation, nullsetHash, revokeBytes, revokeBytesV2, sortHashes } from './contract.js';
 import { verifySig } from './keys.js';
-import { getJson, putJson, type Store } from './store.js';
+import { getJson, type Store } from './store.js';
 import type { PofChain } from './chain.js';
 import type { TransparencyLog } from './log.js';
 import type { Credits } from './credits.js';
@@ -47,7 +47,23 @@ export class Relayer {
     return { lamports: BigInt(l), slot: BigInt(s), reference: ref };
   }
 
-  /** the rolling 24-hour spend, from relay/spend.json: [[unixSec, lamports], ...] */
+  /** Takes `lamports` out of the rolling 24-hour cap before anything is sent, and answers with the entry's key. One file per
+   *  entry, `relay/spend/<unixSec>-<lamports>-<random>`: the entry is written first and counted with the others, so two
+   *  certifies in the same moment cannot both fit into the last of the cap. */
+  private async reserve(lamports: bigint, refusal: string): Promise<string> {
+    const now = Math.floor(Date.now() / 1000), key = `relay/spend/${String(now).padStart(12, '0')}-${lamports}-${crypto.randomBytes(6).toString('hex')}`;
+    await this.store.create(key, new Uint8Array([49]));
+    let used = (await this.spend()).reduce((s, [, l]) => s + BigInt(l), 0n);
+    for (const k of await this.store.list('relay/spend/')) { const [t, l] = k.slice('relay/spend/'.length).split('-'); if (Number(t) > now - 86_400) used += BigInt(l); else await this.store.del(k).catch(() => {}); }
+    if (used > this.cfg.dailyCapLamports) { await this.store.del(key).catch(() => {}); throw new PofError('RELAY_CAP', refusal, 429); }
+    return key;
+  }
+  /** the transaction landed: the entry takes its real cost */
+  private async settle(key: string, lamports: bigint) {
+    await this.store.create(key.replace(/-\d+-/, `-${lamports}-`), new Uint8Array([49]));
+    if (key !== key.replace(/-\d+-/, `-${lamports}-`)) await this.store.del(key);
+  }
+  /** the entries written before there was a file for each: relay/spend.json, [[unixSec, lamports], ...], read until they run out */
   private async spend(): Promise<[number, string][]> { const now = Date.now() / 1000; return ((await getJson<[number, string][]>(this.store, 'relay/spend.json')) || []).filter(([t]) => t > now - 86_400); }
 
   async certify(input: { attestation: unknown; signature: unknown; logIndex: unknown; quote?: unknown; hashes: unknown; credit?: unknown }) {
@@ -67,13 +83,13 @@ export class Relayer {
     const logIndex = UNKNOWN_LOG_INDEX;
 
     /* every refusal that does not depend on the payment comes first, so a refused request never uses up a payment (POF-08) */
-    const spend = await this.spend();
-    const used = spend.reduce((s, [, l]) => s + BigInt(l), 0n);
     const q = await this.chain.quoteLamports();
     const cost = q.fee + q.rent + q.network;
-    if (used + cost > this.cfg.dailyCapLamports) throw new PofError('RELAY_CAP', 'the relayer reached its spend cap for the last 24 hours; your payment stays valid, try later or certify from your own wallet', 429);
     if ((await this.chain.relayerBalance()) < cost + this.cfg.balanceFloorLamports) throw new PofError('RELAY_LOW', 'the relayer is low on SOL; your payment stays valid, try later', 503);
 
+    const held = await this.reserve(cost, 'the relayer reached its spend cap for the last 24 hours; your payment stays valid, try later or certify from your own wallet');
+    let sent = false; // until something is sent, any refusal gives the reserved part of the cap back
+    try {
     const attId = crypto.createHash('sha256').update(att).digest('hex'); // the whole 240 bytes: nonce and nullset included
     let paid: string | null = null, creditMark: string | null = null;
     if (!this.cfg.free && input.credit !== undefined) {
@@ -97,10 +113,12 @@ export class Relayer {
        same request can be retried with it (POF-28) */
     const landed = async () => { const c = await this.chain.certificate(a.subjectHash, a.asset).catch(() => null); return !!c && c.hashes.length === hashes.length && hashes.every(h => c.hashes.includes(hex(h))); };
     let r;
+    sent = true;
     try { r = await this.chain.certify({ attestation: att, signature: sig, verifierKey: this.cfg.verifierKey, logIndex, hashes: sortHashes(hashes) }); }
     catch (e: any) {
       if (await landed()) r = { signature: e?.details?.signature || 'landed', lamports: 0n };
       else {
+        if (e?.code === 'CHAIN_REJECTED') sent = false;
         if (paid && e?.code === 'CHAIN_REJECTED') await this.store.del(`relay/paid/${paid}`).catch(() => {});
         if (creditMark && e?.code === 'CHAIN_REJECTED') await this.store.del(creditMark).catch(() => {}); // the credit comes back
         throw e;
@@ -108,10 +126,10 @@ export class Relayer {
     }
     if (paid) await this.store.put(`relay/paid/${paid}`, new Uint8Array(Buffer.from('done:' + r.signature))); // used: never again
     if (creditMark) await this.store.put(creditMark, new Uint8Array(Buffer.from('done:' + r.signature)));
-    spend.push([Math.floor(Date.now() / 1000), String(r.lamports)]);
-    await putJson(this.store, 'relay/spend.json', spend);
+    await this.settle(held, BigInt(r.lamports)).catch(() => {}); // the reserved cost stays counted then
     const published = await this.log.publish(attId).catch(() => null);
     return { signature: r.signature, payment: paid, credit: creditMark ? 'spent' : null, logIndex: published, certificate: (await this.chain.certificate(a.subjectHash, a.asset))?.address ?? null };
+    } catch (e) { if (!sent) await this.store.del(held).catch(() => {}); throw e; }
   }
 
 
@@ -137,11 +155,9 @@ export class Relayer {
     const msg = v2 ? revokeBytesV2(this.cfg.programId, fromB58(cert.address), sh, asset, unhex(cert.nullsetHash, 32), cert.issuedSlot, validUntil!)
                    : revokeBytes(this.cfg.programId, fromB58(cert.address), sh, asset, unhex(cert.nullsetHash, 32), cert.issuedSlot);
     if (!verifySig(sig, msg, fromB58(cert.controller))) throw new PofError('BAD_REVOKE_SIGNATURE', 'that is not the controller\'s signature over this certificate\'s revoke bytes');
-    const spend = await this.spend();
-    if (spend.reduce((s, [, l]) => s + BigInt(l), 0n) + 10_000n > this.cfg.dailyCapLamports) throw new PofError('RELAY_CAP', 'the relayer reached its spend cap for the last 24 hours; try later', 429);
-    const r = await this.chain.revokeSigned({ subjectHash: sh, asset, signature: sig, ...(v2 ? { validUntil } : {}) });
-    spend.push([Math.floor(Date.now() / 1000), String(r.lamports)]);
-    await putJson(this.store, 'relay/spend.json', spend);
+    const held = await this.reserve(10_000n, 'the relayer reached its spend cap for the last 24 hours; try later');
+    const r = await this.chain.revokeSigned({ subjectHash: sh, asset, signature: sig, ...(v2 ? { validUntil } : {}) }).catch(async (e: any) => { if (e?.code === 'CHAIN_REJECTED') await this.store.del(held).catch(() => {}); throw e; });
+    await this.settle(held, BigInt(r.lamports)).catch(() => {});
     return { signature: r.signature, note: 'report "revoked" only after reading the certificate on chain' };
   }
 }

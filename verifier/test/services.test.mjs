@@ -49,6 +49,20 @@ test('relayer: wallet subjects are not relayed; the rolling cap and the balance 
   assert.ok((await c.relayer.certify(body)).signature);
 });
 
+test('relayer: two certifies in the same moment cannot both take the last of the cap; a refused one gives its part back', async () => {
+  const c = makeCtx({ relayFree: true });
+  const bodies = []; for (let i = 0; i < 2; i++) { const { out } = await relayed(c, { i }); bodies.push({ attestation: out.attestation, signature: out.signature, logIndex: out.logIndex, hashes: out.hashes }); }
+  const list = () => c.store.list('relay/spend/');
+  const before = c.chain.certify.bind(c.chain); c.chain.certify = async a => { await new Promise(r => setTimeout(r, 30)); return before(a); };
+  await c.store.put('relay/spend.json', new TextEncoder().encode(JSON.stringify([[Math.floor(Date.now() / 1000), String(1_000_000_000n - 14_000_000n)]])));
+  const r = await Promise.allSettled(bodies.map(b => c.relayer.certify(b)));
+  assert.ok(r.filter(x => x.status === 'fulfilled').length <= 1, 'both were sent past the cap');
+  assert.equal((await list()).length, r.filter(x => x.status === 'fulfilled').length);
+  const d = makeCtx({ relayFree: true }), { out: o } = await relayed(d);
+  d.chain.certify = async () => { throw Object.assign(new Error('no'), { code: 'CHAIN_REJECTED' }); };
+  await assert.rejects(d.relayer.certify({ attestation: o.attestation, signature: o.signature, logIndex: o.logIndex, hashes: o.hashes })); assert.equal((await d.store.list('relay/spend/')).length, 0);
+});
+
 test('keeper: a live certificate is revoked the moment a disclosed note is spent, with the right index', async () => {
   const c = makeCtx({ relayFree: true });
   const r = ring(); c.rings.register(r);
