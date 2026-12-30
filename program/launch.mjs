@@ -36,6 +36,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { makePof } from './js/pof.mjs';
 import { solOps } from './ops.mjs';
+import { coinStart } from '../../_solkit/ops/coin-start.mjs';
 const require = createRequire(import.meta.url);
 const P = require('@pump-fun/pump-sdk');
 const BN = require('bn.js');
@@ -311,17 +312,10 @@ if (curve) {
   console.log(`  $${TICKER}: creator fees 100% to the dev, no sharing config`);
   // START: the create's block time (the oldest transaction of the curve); "since launch" on the site counts from it
   if (!DRY && !field('START')) {
-    let before = null, list = [];
-    for (let i = 0; i < 20; i++) { const page = await conn.getSignaturesForAddress(curveOf(MINT), { limit: 1000, ...(before ? { before } : {}) }, 'confirmed'); if (!page.length) break; list.push(...page); before = page[page.length - 1].signature; if (page.length < 1000) break; }
-    // the oldest may be SOL sent to the address before the coin was made: the create is the first one the dev signed that says so
-    let oldest = null;
-    for (const s of list.reverse().filter(s => !s.err).slice(0, 300)) {
-      const x = await conn.getTransaction(s.signature, { commitment: 'confirmed', maxSupportedTransactionVersion: 1 }).catch(() => null);
-      if (!x || !(x.meta?.logMessages || []).some(l => /Instruction: Create(V2)?$/.test(l))) continue;
-      const m = x.transaction.message, keys = m.staticAccountKeys || m.accountKeys;
-      if (keys.slice(0, m.header.numRequiredSignatures).some(k => k.equals(dev))) { oldest = s; break; }
-    }
-    const bt = oldest && (oldest.blockTime || (await conn.getBlockTime(oldest.slot).catch(() => null)));
+    // the create's own time, asked for until the node shows it; never a guess and never left out
+    const made = await coinStart({ url: conn.rpcEndpoint, address: curveOf(MINT), dev, tries: LOCAL ? 3 : 40, say: m => console.log(`  ${m}`) });
+    if (!made && !LOCAL) { console.log("  START not written: no node answer shows the coin's create. Nothing is lost: run the same command again (or with another node). Stopped\n"); process.exit(1); }
+    const bt = made && made.time;
     if (bt && setField('START', String(bt))) { console.log(`  config.js: START ${bt} (the create's block time)`); push(['config.js'], 'START: the coin create time'); }
   }
 }
