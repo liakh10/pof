@@ -75,6 +75,8 @@ const BUY = Math.round(Number(flag('buy', '0')) * LAMPORTS_PER_SOL);
 const q = makePof(web3);
 const sdk = new P.PumpSdk();
 const curveOf = m => P.bondingCurvePda(new PublicKey(m));
+// SOL sent to the coin's addresses before it is made is not a coin: only an account of the right program and a full length counts
+const curveInfo = async () => { const a = await conn.getAccountInfo(curveOf(MINT)); return a && a.owner.equals(P.PUMP_PROGRAM_ID) && a.data.length >= 83 ? a : null; };
 const rpc = async (method, params) => { const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) }); const j = await r.json(); if (j.error) throw Error(`${method}: ${JSON.stringify(j.error).slice(0, 200)}`); return j.result; };
 
 function loadKey(file) {
@@ -221,7 +223,7 @@ else {
 }
 console.log(`  $${TICKER} ${MINT.toBase58()}`);
 // the owner's own CA: he can create it from now on, the steps below run while he does; the create step just waits
-if (ownCa && !DRY && !rootSet && !(await conn.getAccountInfo(curveOf(MINT)).catch(() => null))) console.log(`  ${t()}  waiting for ${MINT.toBase58()} to be created on pump.fun from ${dev.toBase58()}…: create it NOW (a plain create: name ${NAME}, ticker ${TICKER}, no fee sharing)`);
+if (ownCa && !DRY && !rootSet && !(await curveInfo().catch(() => null))) console.log(`  ${t()}  waiting for ${MINT.toBase58()} to be created on pump.fun from ${dev.toBase58()}…: create it NOW (a plain create: name ${NAME}, ticker ${TICKER}, no fee sharing)`);
 const xUrl = field('X_URL'), domain = field('DOMAIN');
 /* The site's build renames files on prod (config.js is served as e.g. /scripts/vars.js): the public path of a source file comes from the
    build's own map (`node build.mjs --map --json`, identical names are left out of it), else from the home page's script tags. */
@@ -279,12 +281,12 @@ if (!DRY) {
 const uri = (() => { try { const w = JSON.parse(fs.readFileSync(coinFile, 'utf8')).website; return `${w}/coin.json`; } catch { return SITE_URL + '/coin.json'; } })();
 
 /* 3. the root coin, a plain create: its creator fees are this wallet's (no fee sharing for the main coin) */
-if (!(await conn.getAccountInfo(curveOf(MINT)))) {
+if (!(await curveInfo())) {
   if (DRY && !LOCAL) console.log(`  $${TICKER}: would wait for the owner to create it on pump.fun from ${dev.toBase58().slice(0, 6)}…`);
   else if (DRY) console.log(`  $${TICKER}: would be created by ${dev.toBase58().slice(0, 6)}…, creator fees 100% to it${BUY ? `, first buy ${BUY / LAMPORTS_PER_SOL} SOL` : ''}`);
   else if (!mintKp || !LOCAL) {
     console.log(`  ${t()}  waiting for ${MINT.toBase58()} to be created on pump.fun from ${dev.toBase58()}… (a plain create: name ${NAME}, ticker ${TICKER}, no fee sharing)`);
-    while (!(await conn.getAccountInfo(curveOf(MINT)).catch(() => null))) await sleep(4000);
+    while (!(await curveInfo().catch(() => null))) await sleep(4000);
     console.log(`  ${t()}  $${TICKER} is on pump.fun`);
   } else {
     const img = `${HOST}${servedPath('coin.png') || '/coin.png'}`;
@@ -302,15 +304,23 @@ if (!(await conn.getAccountInfo(curveOf(MINT)))) {
     await send(ixs, `$${TICKER} created on pump.fun, creator fees 100% to the dev${BUY ? `, first buy ${BUY / LAMPORTS_PER_SOL} SOL` : ''}`, { extra: [mintKp], units: 400_000 });
   }
 }
-const curve = await conn.getAccountInfo(curveOf(MINT));
+const curve = await curveInfo();
 if (curve) {
   const creator = new PublicKey(curve.data.subarray(49, 81));
   if (!creator.equals(dev)) { console.log(`  $${TICKER}'s creator is ${creator.toBase58()}, not this wallet: stopped\n`); process.exit(1); }
   console.log(`  $${TICKER}: creator fees 100% to the dev, no sharing config`);
   // START: the create's block time (the oldest transaction of the curve); "since launch" on the site counts from it
   if (!DRY && !field('START')) {
-    let before = null, oldest = null;
-    for (let i = 0; i < 20; i++) { const page = await conn.getSignaturesForAddress(curveOf(MINT), { limit: 1000, ...(before ? { before } : {}) }, 'confirmed'); if (!page.length) break; oldest = page[page.length - 1]; before = oldest.signature; if (page.length < 1000) break; }
+    let before = null, list = [];
+    for (let i = 0; i < 20; i++) { const page = await conn.getSignaturesForAddress(curveOf(MINT), { limit: 1000, ...(before ? { before } : {}) }, 'confirmed'); if (!page.length) break; list.push(...page); before = page[page.length - 1].signature; if (page.length < 1000) break; }
+    // the oldest may be SOL sent to the address before the coin was made: the create is the first one the dev signed that says so
+    let oldest = null;
+    for (const s of list.reverse().filter(s => !s.err).slice(0, 300)) {
+      const x = await conn.getTransaction(s.signature, { commitment: 'confirmed', maxSupportedTransactionVersion: 1 }).catch(() => null);
+      if (!x || !(x.meta?.logMessages || []).some(l => /Instruction: Create(V2)?$/.test(l))) continue;
+      const m = x.transaction.message, keys = m.staticAccountKeys || m.accountKeys;
+      if (keys.slice(0, m.header.numRequiredSignatures).some(k => k.equals(dev))) { oldest = s; break; }
+    }
     const bt = oldest && (oldest.blockTime || (await conn.getBlockTime(oldest.slot).catch(() => null)));
     if (bt && setField('START', String(bt))) { console.log(`  config.js: START ${bt} (the create's block time)`); push(['config.js'], 'START: the coin create time'); }
   }
