@@ -26,7 +26,7 @@ const FOOT = [
  */
 export function shell(page, site) {
   const title = page.title ? `${page.title} · Proof of Funds` : 'Proof of Funds · post proof, not wallet';
-  const desc = page.description || 'A public certificate that you hold at least a tier of SOL or USDC, proven from Helius Privacy Rings without showing the amount. It revokes itself the moment the money moves.';
+  const desc = page.description || 'A public certificate that you hold at least a tier of SOL or USDC, proven from Helius Privacy Rings without showing the amount. It is revoked on chain when the money moves.';
   const url = site.origin + (page.canonical || '/');
   const og = page.og || `${site.origin}/api/card/proof-of-funds.png`;
   const nav = NAV.map(([id, href, label]) => `<a href="${href}"${page.nav === id ? ' aria-current="page"' : ''}>${label}</a>`).join('');
