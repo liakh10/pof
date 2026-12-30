@@ -90,7 +90,7 @@ export async function forward(text, env, net, fetchImpl = fetch) {
   let last = null, refused = null;
   for (let i = 0; i < ups.length; i++) {
     try {
-      const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 20_000);
+      const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 6_000);
       const r = await fetchImpl(ups[i], { method: "POST", headers: { "content-type": "application/json" }, body: text, signal: ctl.signal });
       clearTimeout(t);
       if (r.status === 429 || r.status >= 500) { last = `upstream ${r.status}`; continue; }
