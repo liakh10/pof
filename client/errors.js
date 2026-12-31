@@ -72,6 +72,7 @@ const T = {
   NOT_PAID: ['The certificate fee has not arrived yet.', 'Wait for the payment to confirm, then try again.', true],
   QUOTE_EXPIRED: ['The fee quote expired.', 'Ask for a new quote.', true],
   ATTESTATION_EXPIRED: ['The Verifier signature expired before it reached the chain.', 'Certify again; it takes seconds.', true],
+  CHAIN_UNCERTAIN: ['The certificate was sent, but the relayer could not confirm it.', 'It may be on chain already. Look at its certificate page before you certify or pay again.', false],
   CHAIN_REJECTED: ['The POF program refused the certificate.', 'Try again; if it repeats, the details are in the console.', true],
 };
 const LOW = /insufficient (lamports|funds)|0x1\b|"Custom":1\b|InsufficientFunds/i;

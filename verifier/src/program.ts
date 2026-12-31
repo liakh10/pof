@@ -112,7 +112,7 @@ export async function makeProgramChain(o: { web3: any; rpcUrl: string; rpcUrls?:
     if (!a) throw new PofError('CHAIN_OFF', 'the pof program has no Config on this network yet', 503);
     return decodeAccount('Config', a.data);
   }
-  async function send(ixs: any[], what: string): Promise<{ signature: string; lamports: bigint }> {
+  async function send(ixs: any[], what: string): Promise<{ signature: string; lamports: bigint | null }> {
     const before = BigInt(await conn.getBalance(payer.publicKey));
     const tx = new Transaction().add(...ixs);
     tx.feePayer = payer.publicKey;
@@ -125,18 +125,28 @@ export async function makeProgramChain(o: { web3: any; rpcUrl: string; rpcUrls?:
       const m = logs.map(l => l.match(/Error Code: (\w+)\. Error Number: \d+\. Error Message: (.*)/)).find(Boolean);
       return new PofError('CHAIN_REJECTED', m ? `${what}: the program refused (${m[1]}: ${m[2]})` : `${what}: the transaction was refused (${String(e?.message || e).slice(0, 160)})`, 502);
     };
+    const uncertain = () => new PofError('CHAIN_UNCERTAIN', `${what}: sent as ${sig}, but its confirmation did not arrive; check it before retrying`, 504, { signature: sig });
     try { sig = await conn.sendRawTransaction(tx.serialize(), { skipPreflight: false, maxRetries: 3 }); }
-    catch (e: any) { throw refused(e); } // the preflight simulation refused it: it never reached a block
+    catch (e: any) {
+      sig = toB58(new Uint8Array(tx.signature));
+      const said = String(e?.message || e);
+      // a node that knows this very transaction has it: go on and wait for it
+      if (!/already been processed|AlreadyProcessed/i.test(said)) {
+        if (e?.name === 'SendTransactionError' || e?.logs || e?.transactionLogs || /simulation failed/i.test(said)) throw refused(e); // the node refused it: it never reached a block
+        throw uncertain(); // no answer: the node may have passed it on
+      }
+    }
     try {
       const r = await conn.confirmTransaction({ signature: sig, ...bh }, 'confirmed');
       if (r.value.err) throw Object.assign(refused({ message: JSON.stringify(r.value.err) }), { landedFailed: true });
     } catch (e: any) {
       if (e?.landedFailed) throw e; // it landed and failed: nothing changed but the fee
       // no answer before the blockhash expired, or the node dropped the connection: it may or may not have landed
-      throw new PofError('CHAIN_UNCERTAIN', `${what}: sent as ${sig}, but its confirmation did not arrive; check it before retrying`, 504, { signature: sig });
+      throw uncertain();
     }
-    const after = BigInt(await conn.getBalance(payer.publicKey));
-    return { signature: sig, lamports: before > after ? before - after : 0n };
+    // it landed: a balance that cannot be read now is an unknown cost, not a failed transaction
+    const after = await conn.getBalance(payer.publicKey).then((x: number) => BigInt(x), () => null);
+    return { signature: sig, lamports: after === null ? null : before > after ? before - after : 0n };
   }
   const edIx = (message: Uint8Array, signature: Uint8Array) => Ed25519Program.createInstructionWithPublicKey({ publicKey: Buffer.from(o.verifier.publicKey), message: Buffer.from(message), signature: Buffer.from(signature) });
 
@@ -162,7 +172,7 @@ export async function makeProgramChain(o: { web3: any; rpcUrl: string; rpcUrls?:
       const holder = rootSet ? PublicKey.findProgramAddressSync([payer.publicKey.toBuffer(), new PublicKey(cfg.root_token_program).toBuffer(), new PublicKey(cfg.root_mint).toBuffer()], ATA)[0] : SystemProgram.programId;
       const att = { subject_kind: a.subjectKind, subject_hash: a.subjectHash, asset: a.asset, tier: a.tier, tree_root: a.treeRoot, root_slot: a.rootSlot, null_hashes: x.hashes, issued_slot: a.issuedSlot, expiry_slot: a.expirySlot, controller: a.controller, nonce: a.nonce };
       const ix = ixOf('certify', { att, log_index: BigInt(x.logIndex) }, { ...common(), payer: payer.publicKey, certificate: cert, ...(prior ? { prior_payer: prior } : {}), holder_token: holder });
-      return send([edIx(x.attestation, x.signature), ix], 'certify');
+      return { ...(await send([edIx(x.attestation, x.signature), ix], 'certify')), certificate: cert.toBase58() };
     },
     async revokeSpent(x) {
       const tree = new PublicKey(x.tree);

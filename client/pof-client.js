@@ -791,15 +791,14 @@ export async function createPofClient(opts = {}) {
     const answer = await attest(pkg, { from, subject: subj });
     if (!viaRelay) return answer;   // the holder submits certify from the wallet (the program's IDL; the /get page does it)
     const payment = credit ? null : await payRelay(quote, { allowWalletPayer });
-    for (let i = 0; i < 20; i++) {
-      try {
-        const done = await jsonCall(relayUrl('certify'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ attestation: answer.attestation, signature: answer.signature, logIndex: answer.logIndex, hashes: answer.hashes, ...(credit ? { credit: credit.credit } : { quote: quote.quote }) }) });
-        if (credit) await credit.done(true);
-        if (done.logIndex != null) { const all = await readKits(from); const k = all.find(x => x.attestation === answer.attestation); if (k) { k.logIndex = done.logIndex; await writeKits(all, from); } }
-        status('relay', { phase: 'done', signature: done.signature });
-        return { ...answer, relayed: done, payment };
-      } catch (e) { if (e.code !== 'NOT_PAID' || i === 19) { if (credit) await credit.done(e.code === 'CREDIT_USED' || e.code === 'BAD_CREDIT' || e.code === 'OLD_CREDIT_KEY'); throw e; } await new Promise(r => setTimeout(r, 1500)); }
-    }
+    const request = { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ attestation: answer.attestation, signature: answer.signature, logIndex: answer.logIndex, hashes: answer.hashes, ...(credit ? { credit: credit.credit } : { quote: quote.quote }) }) };
+    let done;
+    try { done = await submitRelayed(() => jsonCall(relayUrl('certify'), request)); }
+    catch (e) { if (credit) await credit.done(['CREDIT_USED', 'BAD_CREDIT', 'OLD_CREDIT_KEY'].includes((e.cause || e).code)); throw e; }
+    if (credit) await credit.done(true);
+    if (done.logIndex != null) { const all = await readKits(from); const k = all.find(x => x.attestation === answer.attestation); if (k) { k.logIndex = done.logIndex; await writeKits(all, from); } }
+    status('relay', { phase: 'done', signature: done.signature });
+    return { ...answer, relayed: done, payment };
   }
 
 
@@ -812,5 +811,22 @@ export async function createPofClient(opts = {}) {
     local, identity: from => { const id = from === 'ring' ? ring : vault; return id ? { kind: id.kind, owner: id.owner, ownerHash: C.hex(id.ownerHash) } : null; },
     forget() { for (const id of [vault, ring]) if (id) { id.nk.fill(0); id.kitKey.fill(0); id.ctlSeed.fill(0); id.zkSecret = 0n; } vault = ring = null; },
   };
+}
+/* A paid certify goes to the relayer until it is answered, always as the SAME request: the payment or credit is bound to that
+   attestation, so a repeat never pays twice. An answer that was lost or not certain is asked for again; if it stays so, the
+   error is CHAIN_UNCERTAIN ("look before you pay again"), never one that invites a new payment. */
+const NO_ANSWER = [undefined, 'BAD_ANSWER', 'INTERNAL', 'CHAIN_UNCERTAIN'];
+export async function submitRelayed(send, { wait = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
+  for (let unpaid = 0, lost = 0; ;) {
+    try { return await send(); }
+    catch (e) {
+      if (!lost && e.code === 'NOT_PAID' && ++unpaid < 20) { await wait(1500); continue; } // the payment is not indexed yet
+      // after a lost answer only a clear refusal counts: "not paid" or "credit used" may be this very request, already done
+      const unclear = NO_ANSWER.includes(e.code) || (lost && e.code !== 'CHAIN_REJECTED');
+      if (!unclear) throw e;
+      if (++lost < 5 && !['NOT_PAID', 'CREDIT_USED'].includes(e.code)) { await wait(4000); continue; }
+      throw Object.assign(Error('The certificate was sent, but the relayer could not confirm it. It may be on chain already: look before you certify or pay again.', { cause: e }), { code: 'CHAIN_UNCERTAIN', details: e.details });
+    }
+  }
 }
 export { C as core };

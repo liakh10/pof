@@ -111,26 +111,36 @@ export class Relayer {
     /* the payment comes back only when the certify surely did not land (refused before a block, or landed and failed) and
        the certificate does not hold this attestation; an uncertain send keeps the payment bound to this attestation, so the
        same request can be retried with it (POF-28) */
-    const landed = async () => { const c = await this.chain.certificate(a.subjectHash, a.asset).catch(() => null); return !!c && c.hashes.length === hashes.length && hashes.every(h => c.hashes.includes(hex(h))); };
-    let r;
+    // the certificate if it holds this attestation, null if it does not, undefined if the chain could not be read
+    const landed = async () => { try { const c = await this.chain.certificate(a.subjectHash, a.asset); return c && c.hashes.length === hashes.length && hashes.every(h => c.hashes.includes(hex(h))) ? c : null; } catch { return undefined; } };
+    let r: { signature: string; lamports: bigint | null; certificate?: string };
     sent = true;
     try { r = await this.chain.certify({ attestation: att, signature: sig, verifierKey: this.cfg.verifierKey, logIndex, hashes: sortHashes(hashes) }); }
     catch (e: any) {
-      if (await landed()) r = { signature: e?.details?.signature || 'landed', lamports: 0n };
-      else {
-        if (e?.code === 'CHAIN_REJECTED') sent = false;
-        if (paid && e?.code === 'CHAIN_REJECTED') await this.store.del(`relay/paid/${paid}`).catch(() => {});
-        if (creditMark && e?.code === 'CHAIN_REJECTED') await this.store.del(creditMark).catch(() => {}); // the credit comes back
+      const c = await landed();
+      if (c) r = { signature: e?.details?.signature || 'landed', lamports: null, certificate: c.address };
+      else if (e?.code === 'CHAIN_REJECTED' && c === null) {
+        sent = false;
+        if (paid) await this.store.del(`relay/paid/${paid}`).catch(() => {});
+        if (creditMark) await this.store.del(creditMark).catch(() => {}); // the credit comes back
         throw e;
+      } else {
+        /* sent, or refused as a repeat of one that landed, and the chain cannot say which: the payment stays bound to this
+           attestation, and the answer says so, or the holder would certify anew and pay a second time */
+        const signature = e?.details?.signature;
+        throw new PofError('CHAIN_UNCERTAIN', `certify ${signature ? `was sent as ${signature}` : 'may have been sent'}, but it is not known yet whether it landed. Do not pay again: ${this.cfg.free ? '' : 'your payment or credit stays with this attestation, so '}send the same request again, or look at the certificate`, 504,
+          { ...(signature ? { signature } : {}), subjectHash: hex(a.subjectHash), asset: a.asset, retrySame: true });
       }
     }
     /* used: never again. The certificate has landed, so a store that fails here does not turn the answer into an error (the
        holder would pay for another); the mark then still binds the payment or the credit to this one attestation */
     if (paid) await this.store.put(`relay/paid/${paid}`, new Uint8Array(Buffer.from('done:' + r.signature))).catch(() => {});
     if (creditMark) await this.store.put(creditMark, new Uint8Array(Buffer.from('done:' + r.signature))).catch(() => {});
-    await this.settle(held, BigInt(r.lamports)).catch(() => {}); // the reserved cost stays counted then
+    if (r.lamports !== null) await this.settle(held, BigInt(r.lamports)).catch(() => {}); // the reserved cost stays counted when the real one is not known
     const published = await this.log.publish(attId).catch(() => null);
-    return { signature: r.signature, payment: paid, credit: creditMark ? 'spent' : null, logIndex: published, certificate: (await this.chain.certificate(a.subjectHash, a.asset))?.address ?? null };
+    // it landed: a read that fails from here on is not the holder's error, the address is then null and the signature stands
+    const certificate = r.certificate ?? (await this.chain.certificate(a.subjectHash, a.asset).catch(() => null))?.address ?? null;
+    return { signature: r.signature, payment: paid, credit: creditMark ? 'spent' : null, logIndex: published, certificate };
     } catch (e) { if (!sent) await this.store.del(held).catch(() => {}); throw e; }
   }
 
@@ -159,7 +169,7 @@ export class Relayer {
     if (!verifySig(sig, msg, fromB58(cert.controller))) throw new PofError('BAD_REVOKE_SIGNATURE', 'that is not the controller\'s signature over this certificate\'s revoke bytes');
     const held = await this.reserve(10_000n, 'the relayer reached its spend cap for the last 24 hours; try later');
     const r = await this.chain.revokeSigned({ subjectHash: sh, asset, signature: sig, ...(v2 ? { validUntil } : {}) }).catch(async (e: any) => { if (e?.code === 'CHAIN_REJECTED') await this.store.del(held).catch(() => {}); throw e; });
-    await this.settle(held, BigInt(r.lamports)).catch(() => {});
+    if (r.lamports !== null) await this.settle(held, BigInt(r.lamports)).catch(() => {});
     return { signature: r.signature, note: 'report "revoked" only after reading the certificate on chain' };
   }
 }

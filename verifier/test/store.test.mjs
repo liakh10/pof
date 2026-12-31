@@ -92,3 +92,33 @@ test('the log: an append to a store that is gone is an error, not a busy log', a
   c.store.off = { on: /pof\/log\//, say: GONE };
   assert.equal(await said(c.log.append(new Uint8Array(377))), GONE);
 });
+
+test('the chain goes silent after the certificate landed: the holder gets the landed answer', async () => {
+  const c = makeCtx(), out = await c.verifier.attest(await handle(c, 'silent')), q = await c.relayer.quote();
+  c.chain.inbox.push({ signature: 'pay3', slot: c.rings.slotNow, lamports: BigInt(q.lamports) });
+  const real = c.chain.certify.bind(c.chain), read = c.chain.certificate.bind(c.chain), silent = async () => { throw new Error('fetch failed'); };
+  c.chain.certify = async (x) => { const r = await real(x); c.chain.certificate = silent; return { ...r, lamports: null }; };
+  const r = await c.relayer.certify(body(out, { quote: q.quote }));
+  assert.equal(r.signature, 'sigCertify1'); assert.equal(r.payment, 'pay3'); assert.equal(r.certificate, null);
+  assert.match((await c.store.list('relay/spend/'))[0], new RegExp(`-${BigInt(q.lamports) - BigInt(q.parts.tag)}-`), 'an unknown cost stays counted as reserved');
+  c.chain.certificate = read; c.chain.certify = real;
+  assert.equal(await said(c.relayer.certify(body(out, { quote: q.quote }))), 'NOT_PAID');
+});
+
+test('not known whether it landed: the answer says so, the payment is neither freed nor asked for again, the same request finishes it', async () => {
+  // the program refuses the repeat of an attestation that landed (AlreadyLive)
+  for (const first of ['CHAIN_UNCERTAIN', 'CHAIN_REJECTED', undefined]) {
+    const c = makeCtx(), out = await c.verifier.attest(await handle(c, 'unsure')), q = await c.relayer.quote(), req = body(out, { quote: q.quote });
+    c.chain.inbox.push({ signature: 'pay4', slot: c.rings.slotNow, lamports: BigInt(q.lamports) });
+    const real = c.chain.certify.bind(c.chain), read = c.chain.certificate.bind(c.chain), silent = async () => { throw new Error('fetch failed'); };
+    c.chain.certify = async (x) => { await real(x); throw first ? new V.PofError(first, 'x', 502, first === 'CHAIN_UNCERTAIN' ? { signature: 'sigU' } : undefined) : new Error('socket hang up'); };
+    c.chain.certificate = silent;
+    const e = await c.relayer.certify(req).catch(x => x);
+    assert.equal(e.code, 'CHAIN_UNCERTAIN'); assert.match(e.message, /Do not pay again/); assert.equal(e.details.retrySame, true); assert.equal(e.details.signature, first === 'CHAIN_UNCERTAIN' ? 'sigU' : undefined);
+    const other = await c.verifier.attest(await handle(c, 'other2')); // the payment buys nothing else meanwhile
+    assert.equal(await said(c.relayer.certify(body(other, { quote: q.quote }))), 'NOT_PAID');
+    c.chain.certificate = read; c.chain.certify = async () => { throw new V.PofError('CHAIN_REJECTED', 'AlreadyLive', 502); };
+    const r = await c.relayer.certify(req);
+    assert.equal(r.payment, 'pay4'); assert.ok(r.certificate); assert.equal(sent(c), 1);
+  }
+});
