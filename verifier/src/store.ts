@@ -60,7 +60,9 @@ export class BlobStore implements Store {
       await B.put(this.prefix + key, Buffer.from(body), { access: 'private', addRandomSuffix: false, allowOverwrite: false, contentType: 'application/octet-stream' });
       return true;
     } catch (e: any) {
-      if (/exist|already|precondition|409|412/i.test(String(e?.message)) || e?.name === 'BlobPreconditionFailedError') return false;
+      /* false only for the store's own word that the key is taken: "This blob already exists", or a lost race. "This store does
+         not exist", a suspended store and everything else stay errors, or a payment, a credit or a note would read as used */
+      if (/already exists|precondition failed/i.test(String(e?.message))) return false;
       throw e;
     }
   }

@@ -90,9 +90,29 @@ export class FakeChain {
   async zkLocked(tags) { return tags.map(t => this.zk.has(hex(t))); }
 }
 
-export function makeCtx({ relayFree = false, env = {} } = {}) {
+/** the Verifier's own BlobStore over a stand-in for the Blob SDK, with the SDK's own words. `off` is what is wrong with the
+ *  store now: { on: which paths, say: what the SDK answers }; a store that is gone reads as "not there" (the SDK's get gives
+ *  null on a 404) */
+export const GONE = 'Vercel Blob: This store does not exist.', SUSPENDED = 'Vercel Blob: This store has been suspended.';
+export function blobStore() {
+  const m = new Map(), store = new V.BlobStore('pof/'); store.off = null;
+  const bad = (k) => store.off && store.off.on.test(k);
+  store.blob = {
+    async get(k) { if (bad(k)) { if (store.off.say === GONE) return null; throw new Error(store.off.say); } return m.has(k) ? { stream: new Response(m.get(k)).body } : null; },
+    async put(k, body, { allowOverwrite }) {
+      if (bad(k)) throw new Error(store.off.say);
+      if (m.has(k) && !allowOverwrite) throw new Error('Vercel Blob: This blob already exists, use `allowOverwrite: true` if you want to overwrite it.');
+      m.set(k, Buffer.from(body));
+    },
+    async del(k) { if (bad(k)) throw new Error(store.off.say); m.delete(k); },
+    async list({ prefix }) { if (store.off && store.off.on.test(prefix)) throw new Error(store.off.say); return { blobs: [...m.keys()].filter(k => k.startsWith(prefix)).map(pathname => ({ pathname })), hasMore: false }; },
+  };
+  return store;
+}
+
+export function makeCtx({ relayFree = false, env = {}, store: given } = {}) {
   const dir = tmpdir();
-  const store = new V.FsStore(dir);
+  const store = given || new V.FsStore(dir);
   const rings = new MemoryRings();
   const chain = new FakeChain(rings);
   const programSigner = V.signerFromSeed(new Uint8Array(crypto.randomBytes(32)));

@@ -1,6 +1,6 @@
 {
   "bundle": "dist/pof-verifier.mjs",
-  "sha256": "c10fc1f35250b39f9cc0701f8abea6d5bded4b43c60a2e5f86f7d311776fb576",
+  "sha256": "4b8d6d01a6749d210a38fcaef8b0c36ea5c53a892f424d77e3050225b6318746",
   "bytes": 9822718,
   "esbuild": "0.28.2",
   "node": "v20",
@@ -25,9 +25,9 @@
     "src/log.ts": "b607c8a8a1f2fd0fcb11da5192ba9000032dee09705301ff2aed25d977170971",
     "src/merkle.ts": "d98bfbf65d7590cdf8297760ea0014b5c2c7108fa6ac7fa20969788ca77621e0",
     "src/program.ts": "be232513fed5309d2addae1e2e8cc7ac109cf412f4458d865b62643a73157eb4",
-    "src/relayer.ts": "620c6355edcd550abfb25d89ad6e9822e3fb166c5b3927ba1650d272a69301b6",
+    "src/relayer.ts": "29544fb5bcc500a970fe4e7b22ca0f45eb1d1a75ffc8ac9cbd5d6ffbe20f2230",
     "src/rings.ts": "ec54b0b72af63f2fbc1a6b9951b314941858671984b1dde0cb9b9100bcfe352a",
-    "src/store.ts": "b95cbbadfe71f5e75ac65d657f401f6628d8a297e9e0ec0e4ad6622dfa4bab6e",
+    "src/store.ts": "2d10cf0e112a03398f6a5845957aa3960b6c9d94e12854ccf532cf66f946b7b5",
     "src/verify.ts": "e4621ea9b7ba91b47d502f15ce4838594a6c3fd23d465b220dc928cc69e0a7cc",
     "src/zk.ts": "7e1b89ddd1e85a940e3173000e8a993e67baa14ef017fe7dd0a7cfbaa3a32ace"
   }

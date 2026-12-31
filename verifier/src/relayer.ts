@@ -124,8 +124,10 @@ export class Relayer {
         throw e;
       }
     }
-    if (paid) await this.store.put(`relay/paid/${paid}`, new Uint8Array(Buffer.from('done:' + r.signature))); // used: never again
-    if (creditMark) await this.store.put(creditMark, new Uint8Array(Buffer.from('done:' + r.signature)));
+    /* used: never again. The certificate has landed, so a store that fails here does not turn the answer into an error (the
+       holder would pay for another); the mark then still binds the payment or the credit to this one attestation */
+    if (paid) await this.store.put(`relay/paid/${paid}`, new Uint8Array(Buffer.from('done:' + r.signature))).catch(() => {});
+    if (creditMark) await this.store.put(creditMark, new Uint8Array(Buffer.from('done:' + r.signature))).catch(() => {});
     await this.settle(held, BigInt(r.lamports)).catch(() => {}); // the reserved cost stays counted then
     const published = await this.log.publish(attId).catch(() => null);
     return { signature: r.signature, payment: paid, credit: creditMark ? 'spent' : null, logIndex: published, certificate: (await this.chain.certificate(a.subjectHash, a.asset))?.address ?? null };
