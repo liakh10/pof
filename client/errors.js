@@ -73,6 +73,14 @@ const T = {
   QUOTE_EXPIRED: ['The fee quote expired.', 'Ask for a new quote.', true],
   ATTESTATION_EXPIRED: ['The Verifier signature expired before it reached the chain.', 'Certify again; it takes seconds.', true],
   CHAIN_UNCERTAIN: ['The certificate was sent, but the relayer could not confirm it.', 'It may be on chain already. Look at its certificate page before you certify or pay again.', false],
+  // a payment to the relayer that is kept until it is used
+  PAY_WAIT: ['Your payment was sent, but it is not seen on the chain yet.', 'Continue in a moment. Nothing is paid twice.', true],
+  PAY_NEVER: ['The payment did not reach the chain.', 'Nothing was paid. Certify again.', true],
+  PAID_LANDED: ['Your earlier certificate is on chain, and its payment is used.', 'Certify again to pay for this one.', true],
+  PAID_REFUSED: ['The relayer does not take your earlier payment any more.', 'Keep its signature, shown below, and tell the POF team before you pay again.', false],
+  PAID_OTHER_TAB: ['A payment was already made in another tab.', 'Nothing was paid here. Reload this page to continue with it.', false],
+  NO_MEMORY: ['This browser cannot keep a record of your payment.', 'Nothing was paid. Allow storage for this site, or accept the note above and stay in this tab.', false],
+  NO_LINK: ['The handle link has ended.', 'Link the handle once more.', true],
   CHAIN_REJECTED: ['The POF program refused the certificate.', 'Try again; if it repeats, the details are in the console.', true],
 };
 const LOW = /insufficient (lamports|funds)|0x1\b|"Custom":1\b|InsufficientFunds/i;
@@ -90,6 +98,10 @@ export function explain(e) {
   }
   const t = T[code];
   const out = !t && e.human ? { code: code || 'NOT_SENT', title: msg, action: '', retry: false } : t ? { code, title: t[0], action: t[1], retry: t[2] } : { code: code || 'UNKNOWN', title: msg.slice(0, 160) || 'Something went wrong.', action: 'Try again.', retry: true };
+  // the relayer already has the holder's payment: whatever stopped it, the way on never asks for another one
+  if (e.paid && !['PAY_WAIT', 'CHAIN_UNCERTAIN'].includes(code)) out.action = `You already paid. ${code === 'NO_LINK' ? 'Link the handle once more, then continue' : 'Continue when you are ready'}: nothing is paid again.`;
+  else if (e.paid && code === 'CHAIN_UNCERTAIN') out.action = 'It may be on chain already. You already paid: press Continue to look again, nothing is paid twice.';
+  if (e.payment && code === 'PAID_REFUSED') out.action += ` ${e.payment}`;
   if (code === 'DECLINED') out.silent = true;
   const wait = e.details?.waitSlots ?? e.pick?.waitSlots;
   if (wait) { out.waitSlots = wait; out.action = `Wait about ${Math.max(1, Math.round(wait * slotSeconds()))} s (${wait} slots), then try again.`; }

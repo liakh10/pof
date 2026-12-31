@@ -50,7 +50,9 @@ export async function createPofClient(opts = {}) {
   setRpc(cfg.rpc);
   const W = opts.wallet || walletJs;
   if (W.setChain) W.setChain(net === 'mainnet' ? 'solana:mainnet' : net === 'devnet' ? 'solana:devnet' : 'solana:localnet');
-  const store = opts.storage || (typeof localStorage !== 'undefined' ? localStorage : new Map());
+  // a browser that blocks storage (some private windows) gets a memory that ends with the tab, and the holder is told before paying
+  let store = opts.storage, remembers = opts.remembers ?? true;
+  if (!store) { try { store = globalThis.localStorage; store.setItem('pof:probe', '1'); store.removeItem('pof:probe'); } catch { store = new Map(); remembers = false; } }
   const get = k => (store.getItem ? store.getItem(k) : store.get(k)) ?? null;
   const put = (k, v) => (store.setItem ? store.setItem(k, v) : store.set(k, v));
   const del = k => (store.removeItem ? store.removeItem(k) : store.delete(k));
@@ -334,7 +336,9 @@ export async function createPofClient(opts = {}) {
     if (subjectKind !== 0 && (!useRelay || !relayer)) out.push({ code: 'WALLET_PAYER', level: allowWalletPayer ? 'warn' : 'block', text: useRelay ? 'The relayer is off: paying from your wallet would link it to this subject in public.' : 'Paying from your wallet links it to this subject in public.' });
     if (subjectKind !== 0 && useRelay && relayer && vault) {
       const left = await credits.count().catch(() => 0);
-      if (!left) out.push({ code: 'NO_CREDIT', level: 'warn', text: 'No prepaid relay credit: paying the relayer now puts a payment from your vault right next to the certificate in time. Buy credits earlier to avoid that.' });
+      const has = await paid.read().catch(() => null);
+      if (!left && !has && !remembers) out.push({ code: 'NO_MEMORY', level: 'warn', text: 'This browser keeps nothing after the tab closes (a private window, or storage is blocked). If you pay, stay in this tab until the certificate is on chain: a payment cannot be picked up again later.' });
+      if (!left && !has) out.push({ code: 'NO_CREDIT', level: 'warn', text: 'No prepaid relay credit: paying the relayer now puts a payment from your vault right next to the certificate in time. Buy credits earlier to avoid that.' });
     }
     if (subjectKind === 0) out.push({ code: 'SUBJECT_IS_WALLET', level: 'info', text: 'The certificate names this wallet. Anyone can read that this wallet controls funds of this tier.' });
     if (from === 'ring') out.push({ code: 'RING_KEY_SHARED', level: 'warn', text: "Certifying from your wallet's own Ring gives the Verifier that Ring's nullifier key: it could see when your deposits into it are spent. The POF vault keeps this separate." });
@@ -392,7 +396,7 @@ export async function createPofClient(opts = {}) {
      secret, bound to this vault's controller for the handle, give the link id that subject() takes. */
   const linkUrl = fn => api(cfg.attestUrl.replace(/\/attest$/, '/link/' + fn));
   const LINKS = h => 'pof:link:v2:' + h;
-  const session = typeof sessionStorage !== 'undefined' ? sessionStorage : new Map();
+  let session; try { session = globalThis.sessionStorage || new Map(); } catch { session = new Map(); }
   async function linkStart({ handle, from = 'vault' }) {
     const id = who(from);
     const h = C.normalHandle(handle);
@@ -731,7 +735,7 @@ export async function createPofClient(opts = {}) {
      the wallet with allowWalletPayer. */
   const MEMO = 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr';
   const RELAY_MAX = 50_000_000n; // the protocol fee, the certificate rent and the network fee are far below it
-  async function payRelay(quote, { allowWalletPayer }) {
+  async function payRelay(quote, { allowWalletPayer, before }) {
     const lamports = BigInt(quote.lamports);
     if (lamports === 0n) return null;
     if (lamports > RELAY_MAX) throw Object.assign(Error(`the relayer asks ${C.formatUnits(lamports, 9)} SOL, more than a certificate can cost`), { code: 'BAD_QUOTE' });
@@ -740,6 +744,8 @@ export async function createPofClient(opts = {}) {
     const memo = new TransactionInstruction({ programId: new PublicKey(MEMO), keys: [], data: Buffer.from(quote.memo, 'utf8') });
     if (allowWalletPayer) {
       status('relay', { phase: 'pay', from: 'wallet', lamports: quote.lamports });
+      const height = Number(await rpc('getBlockHeight', [{ commitment: 'confirmed' }]));
+      await before({ payment: null, payer: W.state().address, until: height + 400 }); // the wallet signs later: its time ends well before that
       const r = await W.send([SystemProgram.transfer({ fromPubkey: new PublicKey(W.state().address), toPubkey: new PublicKey(quote.payTo), lamports: Number(lamports) }), memo]);
       await r.wait(); return r.signature;
     }
@@ -752,11 +758,12 @@ export async function createPofClient(opts = {}) {
     tx.add(SystemProgram.transfer({ fromPubkey: new PublicKey(id.owner), toPubkey: new PublicKey(quote.payTo), lamports: Number(lamports) }), memo);
     tx.addSignature(new PublicKey(id.owner), Buffer.from(id.signing.sign(new Uint8Array(tx.serializeMessage()))));
     const raw = tx.serialize();
+    await before({ payment: C.b58encode(new Uint8Array(tx.signature)), payer: id.owner, until: lastValidBlockHeight }); // written down before it leaves
     if (W.sendOwn) { const r = await W.sendOwn(raw, id.owner, lastValidBlockHeight); await r.wait(); return r.signature; }
     const signature = await rpc('sendTransaction', [Buffer.from(raw).toString('base64'), { encoding: 'base64', preflightCommitment: 'confirmed' }]);
     for (let i = 0; i < 60; i++) {
       const st = (await rpc('getSignatureStatuses', [[signature]])).value[0];
-      if (st && st.confirmationStatus) { if (st.err) throw Error('the relay payment failed: ' + JSON.stringify(st.err)); return signature; }
+      if (st && st.confirmationStatus) { if (st.err) throw Object.assign(Error('the relay payment failed: ' + JSON.stringify(st.err)), { state: 'failed' }); return signature; }
       await new Promise(r => setTimeout(r, 800));
     }
     throw Error('the relay payment was not confirmed in time');
@@ -768,7 +775,86 @@ export async function createPofClient(opts = {}) {
   function holderCertifyArgs(answer) {
     return { attestation: C.unhex(answer.attestation, 240), signature: C.unhex(answer.signature, 64), verifierKey: answer.verifierKey, hashes: (answer.hashes || []).map(h => C.unhex(h, 32)), logIndex: answer.logIndex == null ? U64_MAX : BigInt(answer.logIndex) };
   }
-  async function certify({ asset, tier, subjectKind = 0, handle, linkId, payer, relay, allowWalletPayer = false, payNow = false, from = 'vault', delaySlots, signal }) {
+  const relayCertify = body => jsonCall(relayUrl('certify'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  async function relayed({ from, answer, done, payment }) {
+    if (done.logIndex != null) { const all = await readKits(from); const k = all.find(x => x.attestation === answer.attestation); if (k) { k.logIndex = done.logIndex; await writeKits(all, from); } }
+    status('relay', { phase: 'done', signature: done.signature });
+    return { ...answer, relayed: done, payment };
+  }
+
+  /* ---------------------------------------------------------------- a quote that was paid
+     Written down before the payment leaves (the quote, the payment's signature, the request), in one sealed box of this vault,
+     and kept until its certificate is on chain or the relayer refuses the payment for good. While it is there no other quote is
+     asked for: the next certify settles it first. A payment not used yet pays for whatever is certified next. */
+  const PAID = () => PAID_PREFIX + who('vault').owner;
+  const alreadyPaid = e => Object.assign(e, { paid: true });
+  const paid = {
+    async read() { const raw = get(PAID()); if (!raw) return null; try { return await unseal(JSON.parse(raw), who('vault').kitKey); } catch { return null; } },
+    async write(rec) { put(PAID(), JSON.stringify(await seal(rec, who('vault').kitKey))); },
+    async clear() { del(PAID()); },
+  };
+  const sameRequest = (a, b) => a.kind === b.kind && a.value === b.value && a.asset === b.asset && a.tier === b.tier;
+  /* the payment itself: 'landed', 'never' (failed, or its time ran out without it) or 'waiting' */
+  async function paymentState(rec) {
+    if (!rec.payment) { // paid by a wallet that had not answered yet: the memo names the quote
+      const rows = await rpc('getSignaturesForAddress', [rec.payer, { limit: 100, commitment: 'confirmed' }]);
+      const row = rows.find(x => String(x.memo || '').includes('pof:' + rec.quote.reference));
+      if (row) rec.payment = row.signature; else return Number(await rpc('getBlockHeight', [{ commitment: 'confirmed' }])) > rec.until ? 'never' : 'waiting';
+    }
+    const ask = async () => (await rpc('getSignatureStatuses', [[rec.payment], { searchTransactionHistory: true }])).value[0];
+    const read = st => (!st ? null : st.err ? 'never' : st.confirmationStatus === 'processed' ? 'waiting' : 'landed');
+    const first = read(await ask()); if (first) return first;
+    if (Number(await rpc('getBlockHeight', [{ commitment: 'confirmed' }])) <= rec.until) return 'waiting';
+    // out of time; asked again, twice over, because a node that lags or forgets must not make the holder pay twice
+    const again = read(await ask()); if (again) return again;
+    const tx = await rpc('getTransaction', [rec.payment, { encoding: 'jsonParsed', commitment: 'confirmed', maxSupportedTransactionVersion: 1 }]);
+    return tx ? (tx.meta?.err ? 'never' : 'landed') : 'never';
+  }
+  /* is this very attestation the certificate on chain now? null when the chain cannot be read */
+  async function onChain(attestation) {
+    try {
+      const { PublicKey } = await import('./dist/web3.js');
+      const a = C.unhex(attestation, 240), [pda] = PublicKey.findProgramAddressSync([C.utf8('cert'), a.slice(37, 69), Uint8Array.of(a[69])], new PublicKey(cfg.programId));
+      const acc = await account(pda.toBase58());
+      return !!acc && acc.owner === cfg.programId && C.hex(acc.data).includes(C.hex(a.slice(112, 144)));
+    } catch { return null; }
+  }
+  /* → { done } the certificate is on chain and the record is gone; { free, error } the payment is there and unused;
+     { gone } nothing was paid after all. Throws while the end is not known, with the record kept. */
+  async function settlePaid(rec, from, wait) {
+    if (!rec.confirmed) {
+      let st; try { st = await paymentState(rec); for (let i = 0; st === 'waiting' && i < (wait ?? 20); i++) { await new Promise(r => setTimeout(r, 1500)); st = await paymentState(rec); } }
+      catch (e) { throw alreadyPaid(Object.assign(Error('the payment could not be looked up'), { code: 'PAY_WAIT', cause: e })); }
+      if (st === 'never') { await paid.clear(); return { gone: true, error: Object.assign(Error('the relay payment did not land'), { code: 'PAY_NEVER' }) }; }
+      if (st === 'waiting') { await paid.write(rec); throw alreadyPaid(Object.assign(Error('the payment is not seen on the chain yet'), { code: 'PAY_WAIT' })); }
+      rec.confirmed = true; await paid.write(rec);
+    }
+    if (!rec.body) return { free: true };
+    let done;
+    try { done = await submitRelayed(() => relayCertify({ ...rec.body, quote: rec.quote.quote, payment: rec.payment })); }
+    catch (e) {
+      const c = e.cause || e;
+      if (c.details?.done) done = { signature: c.details.certify || null, certificate: null, logIndex: null, payment: rec.payment };
+      else if (await onChain(rec.body.attestation)) done = { signature: c.details?.signature || null, certificate: null, logIndex: null, payment: rec.payment };
+      else if (['CHAIN_REJECTED', 'ATTESTATION_EXPIRED'].includes(c.code)) { rec.body = null; await paid.write(rec); return { free: true, error: c }; } // the payment is free again
+      else if (['BAD_QUOTE', 'QUOTE_EXPIRED'].includes(c.code)) { await paid.clear(); throw Object.assign(Error(`The relayer does not take the payment ${rec.payment} any more: ${c.message}`), { code: 'PAID_REFUSED', payment: rec.payment, cause: c }); }
+      else throw alreadyPaid(e);
+    }
+    const out = await relayed({ from, answer: rec.answer, done, payment: rec.payment });
+    await paid.clear();
+    return { done: { ...out, resumed: true, request: rec.request } };
+  }
+
+  async function certify({ asset, tier, subjectKind = 0, handle, linkId, payer, relay, allowWalletPayer = false, payNow = false, payUnremembered = false, from = 'vault', delaySlots, signal }) {
+    const request = { kind: subjectKind, value: subjectKind === 1 ? C.normalHandle(handle) : null, asset, tier };
+    // a payment made before comes first, whatever is asked for now: it may already have bought its certificate
+    let rec = (relay ?? subjectKind !== 0) && vault ? await paid.read() : null;
+    if (rec) {
+      status('relay', { phase: 'resume' });
+      const end = await settlePaid(rec, from);
+      if (end.done) { if (sameRequest(end.done.request, request)) return end.done; throw Object.assign(Error('Your earlier certificate is on chain, and its payment is used.'), { code: 'PAID_LANDED', landed: end.done }); }
+      if (end.gone) rec = null;
+    }
     await randomDelay(delaySlots ?? cfg.defaultDelaySlots, signal);
     const pick = await choose({ asset, tier, from });
     if (!pick.ready) throw Object.assign(Error(pick.waitSlots ? `your newest note needs ${pick.waitSlots} more slots before it can be certified` : 'not enough in the vault for that tier'), { code: pick.waitSlots ? 'NOTE_TOO_NEW' : 'BELOW_TIER', pick });
@@ -783,22 +869,38 @@ export async function createPofClient(opts = {}) {
     } else if (subjectKind !== 0 && !allowWalletPayer) throw Object.assign(Error('Paying an X or badge certificate from your wallet links the wallet to the subject in public.'), { code: 'PAYER_LINKS_WALLET' });
     const viaRelay = useRelay && pay !== W.state().address;
     // a prepaid credit first (nothing is paid at certify time); paying now is the fallback, and it links by timing
-    const credit = viaRelay ? await credits.take() : null;
-    if (viaRelay && !credit && !payNow) throw Object.assign(Error('No relay credit left. Buy credits ahead of time (a private transfer from the vault), or pay now and accept that the payment sits next to the certificate in time.'), { code: 'CREDITS_NEEDED' });
-    const quote = viaRelay && !credit ? await jsonCall(relayUrl('quote')) : null;
-    const subj = await subject({ kind: subjectKind, value: handle, asset, tier, payer: pay, from, linkId });
+    const credit = viaRelay && !rec ? await credits.take() : null;
+    if (viaRelay && !credit && !rec && !payNow) throw Object.assign(Error('No relay credit left. Buy credits ahead of time (a private transfer from the vault), or pay now and accept that the payment sits next to the certificate in time.'), { code: 'CREDITS_NEEDED' });
+    if (viaRelay && !credit && !rec && !remembers && !payUnremembered) throw Object.assign(Error('This browser keeps nothing after the tab closes. Nothing was paid.'), { code: 'NO_MEMORY' });
+    const quote = !viaRelay || credit ? null : rec ? rec.quote : await jsonCall(relayUrl('quote'));
+    const subj = await subject({ kind: subjectKind, value: handle, asset, tier, payer: pay, from, linkId }).catch(e => { throw rec ? alreadyPaid(e) : e; });
     const pkg = disclose({ subject: subj, asset, tier, notes: pick.notes, payer: pay, relay: viaRelay, from });
-    const answer = await attest(pkg, { from, subject: subj });
+    const answer = await attest(pkg, { from, subject: subj }).catch(e => { throw rec ? alreadyPaid(e) : e; });
     if (!viaRelay) return answer;   // the holder submits certify from the wallet (the program's IDL; the /get page does it)
-    const payment = credit ? null : await payRelay(quote, { allowWalletPayer });
-    const request = { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ attestation: answer.attestation, signature: answer.signature, logIndex: answer.logIndex, hashes: answer.hashes, ...(credit ? { credit: credit.credit } : { quote: quote.quote }) }) };
-    let done;
-    try { done = await submitRelayed(() => jsonCall(relayUrl('certify'), request)); }
-    catch (e) { if (credit) await credit.done(['CREDIT_USED', 'BAD_CREDIT', 'OLD_CREDIT_KEY'].includes((e.cause || e).code)); throw e; }
-    if (credit) await credit.done(true);
-    if (done.logIndex != null) { const all = await readKits(from); const k = all.find(x => x.attestation === answer.attestation); if (k) { k.logIndex = done.logIndex; await writeKits(all, from); } }
-    status('relay', { phase: 'done', signature: done.signature });
-    return { ...answer, relayed: done, payment };
+    const body = { attestation: answer.attestation, signature: answer.signature, logIndex: answer.logIndex, hashes: answer.hashes };
+    if (credit || BigInt(quote.lamports) === 0n) {
+      let done;
+      try { done = await submitRelayed(() => relayCertify({ ...body, ...(credit ? { credit: credit.credit } : { quote: quote.quote }) })); }
+      catch (e) { if (credit) await credit.done(['CREDIT_USED', 'BAD_CREDIT', 'OLD_CREDIT_KEY'].includes((e.cause || e).code)); throw e; }
+      if (credit) await credit.done(true);
+      return relayed({ from, answer, done, payment: null });
+    }
+    // what is kept is public or about to be: the quote, the payment's signature and the request; no salt, nullifier or key
+    const kept = { request, body, answer: { ...body, controller: answer.controller || subj.controller, subjectHash: answer.subjectHash, issuedSlot: answer.issuedSlot, expirySlot: answer.expirySlot, verifierKey: answer.verifierKey } };
+    if (rec) { Object.assign(rec, kept); await paid.write(rec); }
+    else {
+      rec = { v: 1, wallet: W.state().address, quote: { quote: quote.quote, lamports: String(quote.lamports), payTo: quote.payTo, reference: quote.reference }, payment: null, until: null, confirmed: false, ...kept };
+      if ((await paid.read())) throw Object.assign(Error('A payment was made in another tab of this browser. Nothing was paid here.'), { code: 'PAID_OTHER_TAB' });
+      try { rec.payment = await payRelay(quote, { allowWalletPayer, before: async p => { Object.assign(rec, p); try { await paid.write(rec); } catch { throw Object.assign(Error('This browser could not keep the record of your payment. Nothing was paid.'), { code: 'NO_MEMORY', state: 'unsent' }); } } }); rec.confirmed = true; await paid.write(rec); }
+      catch (e) {
+        if (['declined', 'unsent', 'failed', 'expired'].includes(e.state) || !(await paid.read())) { await paid.clear(); throw e; } // it never left, or never can land
+        // sent, and not seen: the settling below asks the chain
+      }
+    }
+    const end = await settlePaid(rec, from);
+    if (end.done) return end.done;
+    if (end.gone) throw end.error;
+    throw alreadyPaid(end.error || Error('the relayer did not take the certificate'));
   }
 
 
@@ -806,12 +908,15 @@ export async function createPofClient(opts = {}) {
     config: cfg, onStatus: fn => { listeners.add(fn); return () => listeners.delete(fn); },
     ready: () => C.ready(), hasher: S.hasherState,
     connect: id => W.connect(id), wallet: () => W.state(),
-    deriveVault, deriveRing, isRegistered, register, shield, notes, balance, choose, subject, disclose, attest, certify, kits, controllerOf, vaultSigner: () => vaultSigner(), fundVault, withdraw, linkStart, linkCheck, waitForAge, randomDelay, privacy, credits, revokeRelayed, revokeBytesOf, holderCertifyArgs, zkIdentity,
+    deriveVault, deriveRing, isRegistered, register, shield, notes, balance, choose, subject, disclose, attest, certify, kits, controllerOf, vaultSigner: () => vaultSigner(), fundVault, withdraw, linkStart, linkCheck, waitForAge, randomDelay, privacy, credits, remembers,
+    paid: { get: async () => { const r = vault ? await paid.read() : null; return r && { request: r.request, lamports: r.quote.lamports, payment: r.payment }; }, forget: () => paid.clear() },
+    revokeRelayed, revokeBytesOf, holderCertifyArgs, zkIdentity,
     progress: () => ({ hasher: S.hasherState(), last: lastStatus }),
     local, identity: from => { const id = from === 'ring' ? ring : vault; return id ? { kind: id.kind, owner: id.owner, ownerHash: C.hex(id.ownerHash) } : null; },
     forget() { for (const id of [vault, ring]) if (id) { id.nk.fill(0); id.kitKey.fill(0); id.ctlSeed.fill(0); id.zkSecret = 0n; } vault = ring = null; },
   };
 }
+const PAID_PREFIX = 'pof:paid:v1:'; // the /get page looks for this name on arrival, before any vault is open
 /* A paid certify goes to the relayer until it is answered, always as the SAME request: the payment or credit is bound to that
    attestation, so a repeat never pays twice. An answer that was lost or not certain is asked for again; if it stays so, the
    error is CHAIN_UNCERTAIN ("look before you pay again"), never one that invites a new payment. */
@@ -820,6 +925,7 @@ export async function submitRelayed(send, { wait = ms => new Promise(r => setTim
   for (let unpaid = 0, lost = 0; ;) {
     try { return await send(); }
     catch (e) {
+      if (!lost && e.details?.used) throw e; // the relayer knows this payment: it is spent, or held by a request of its own
       if (!lost && e.code === 'NOT_PAID' && ++unpaid < 20) { await wait(1500); continue; } // the payment is not indexed yet
       // after a lost answer only a clear refusal counts: "not paid" or "credit used" may be this very request, already done
       const unclear = NO_ANSWER.includes(e.code) || (lost && e.code !== 'CHAIN_REJECTED');

@@ -122,3 +122,15 @@ test('not known whether it landed: the answer says so, the payment is neither fr
     assert.equal(r.payment, 'pay4'); assert.ok(r.certificate); assert.equal(sent(c), 1);
   }
 });
+
+test('a quote paid in time is honoured after it ran out; one paid too late, or not named, is not; a used payment says so', async () => {
+  const c = makeCtx(); c.relayer.cfg.quoteTtlSec = -1; // every quote has run out at once
+  const P = V.toB58(new Uint8Array(crypto.randomBytes(64))), out = await c.verifier.attest(await handle(c, 'later')), q = await c.relayer.quote(), req = body(out, { quote: q.quote });
+  c.relayer.cfg.quoteTtlSec = 1800;
+  const pay = { signature: P, slot: c.rings.slotNow, lamports: BigInt(q.lamports) }; c.chain.inbox.push(pay);
+  assert.equal(await said(c.relayer.certify(req)), 'QUOTE_EXPIRED');
+  pay.slot += 1800n * 6n + 1n; assert.equal(await said(c.relayer.certify({ ...req, payment: P })), 'QUOTE_EXPIRED');
+  pay.slot = c.rings.slotNow; assert.equal((await c.relayer.certify({ ...req, payment: P })).payment, P);
+  const e = await c.relayer.certify({ ...req, payment: P }).catch(x => x);
+  assert.equal(e.code, 'NOT_PAID'); assert.deepEqual(e.details, { used: true, done: true, certify: 'sigCertify1' }); assert.equal(sent(c), 1);
+});

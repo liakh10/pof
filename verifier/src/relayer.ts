@@ -43,8 +43,7 @@ export class Relayer {
     if (typeof q !== 'string') throw new PofError('BAD_QUOTE', 'certify needs the quote from /api/relay/quote');
     const [l, s, e, ref, m] = q.split('.');
     if (!m || !/^[0-9a-f]{32}$/.test(ref || '') || this.mac(`${l}.${s}.${e}.${ref}`) !== m) throw new PofError('BAD_QUOTE', 'that quote was not issued by this relayer');
-    if (Number(e) < Date.now() / 1000) throw new PofError('QUOTE_EXPIRED', 'the quote expired: ask for a new one');
-    return { lamports: BigInt(l), slot: BigInt(s), reference: ref };
+    return { lamports: BigInt(l), slot: BigInt(s), reference: ref, expired: Number(e) < Date.now() / 1000 };
   }
 
   /** Takes `lamports` out of the rolling 24-hour cap before anything is sent, and answers with the entry's key. One file per
@@ -66,7 +65,7 @@ export class Relayer {
   /** the entries written before there was a file for each: relay/spend.json, [[unixSec, lamports], ...], read until they run out */
   private async spend(): Promise<[number, string][]> { const now = Date.now() / 1000; return ((await getJson<[number, string][]>(this.store, 'relay/spend.json')) || []).filter(([t]) => t > now - 86_400); }
 
-  async certify(input: { attestation: unknown; signature: unknown; logIndex: unknown; quote?: unknown; hashes: unknown; credit?: unknown }) {
+  async certify(input: { attestation: unknown; signature: unknown; logIndex: unknown; quote?: unknown; hashes: unknown; credit?: unknown; payment?: unknown }) {
     const att = unhex(input.attestation, ATTESTATION_LEN, 'attestation');
     const sig = unhex(input.signature, 64, 'signature');
     const a = decodeAttestation(att);
@@ -97,15 +96,25 @@ export class Relayer {
       creditMark = await this.credits.spend(input.credit, attId);
     } else if (!this.cfg.free) {
       const quote = this.parseQuote(input.quote);
-      const inc = await this.chain.incoming(quote.slot - 150n, quote.reference);
+      /* a quote is answered for as long as it was PAID in time: a holder who paid and came back later names the payment
+         (its signature), and nothing is paid again. An expired quote with no such payment is refused. */
+      const named = typeof input.payment === 'string' && /^[1-9A-HJ-NP-Za-km-z]{64,90}$/.test(input.payment) ? input.payment : undefined;
+      if (quote.expired && !named) throw new PofError('QUOTE_EXPIRED', 'the quote expired: ask for a new one');
+      const inc = await this.chain.incoming(quote.slot - 150n, quote.reference, named);
+      const inTime = quote.slot + BigInt(this.cfg.quoteTtlSec * 6); // slots are at least 0.17 s
+      let used: { used: true; done: boolean; certify?: string } | null = null;
       const mark = new Uint8Array(Buffer.from('for:' + attId)); // bound to this exact attestation (POF-30)
       for (const t of inc) {
-        if (t.lamports !== quote.lamports || t.reference !== quote.reference) continue;
+        if (t.lamports !== quote.lamports || t.reference !== quote.reference || (quote.expired && t.slot > inTime)) continue;
         if (await this.store.create(`relay/paid/${t.signature}`, mark)) { paid = t.signature; break; }
         // a payment already bound to this same attestation (an earlier try whose outcome was uncertain) may be used again
         const was = await this.store.get(`relay/paid/${t.signature}`);
         if (was && Buffer.from(was).equals(Buffer.from(mark))) { paid = t.signature; break; }
+        const done = was ? /^done:(.*)$/.exec(Buffer.from(was).toString()) : null;
+        used = { used: true, done: !!done, ...(done && done[1] !== 'landed' ? { certify: done[1] } : {}) };
       }
+      if (!paid && used) throw new PofError('NOT_PAID', used.done ? 'that payment already bought a certificate' : 'that payment is held by another attestation whose outcome is not known yet: send that request again', 402, used);
+      if (!paid && quote.expired) throw new PofError('QUOTE_EXPIRED', 'the quote expired before it was paid: ask for a new one');
       if (!paid) throw new PofError('NOT_PAID', `no unused payment of exactly ${quote.lamports} lamports to ${this.cfg.address} with the memo pof:${quote.reference} yet; it can take a few seconds to land`, 402);
     }
     /* the payment comes back only when the certify surely did not land (refused before a block, or landed and failed) and

@@ -22,8 +22,9 @@ export interface PofChain {
   /** 1: the 148 POF-REVOKE1 bytes; 2: the 156 POF-REVOKE2 bytes with a valid_until slot (RV-01) */
   revokeVersion?: number;
   /** SystemProgram transfers to the relayer since a slot, in transactions that carry the memo "pof:<reference>" (A2-03):
-   *  a refund, a close or any other credit that is not a transfer instruction never counts */
-  incoming(sinceSlot: bigint, reference: string): Promise<{ signature: string; slot: bigint; lamports: bigint; reference: string }[]>;
+   *  a refund, a close or any other credit that is not a transfer instruction never counts.
+   *  `only` names the payment's own transaction: a payment made long ago is then found without walking the history */
+  incoming(sinceSlot: bigint, reference: string, only?: string): Promise<{ signature: string; slot: bigint; lamports: bigint; reference: string }[]>;
   quoteLamports(): Promise<{ fee: bigint; rent: bigint; network: bigint }>;
   /** ZK-06: for each zk tag, whether its note lock ["znote", tag] holds it for a live zk certificate that still lists it */
   zkLocked?(tags: Uint8Array[]): Promise<boolean[]>;

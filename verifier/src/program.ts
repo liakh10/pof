@@ -216,9 +216,24 @@ export async function makeProgramChain(o: { web3: any; rpcUrl: string; rpcUrls?:
       return send([edIx(msg, o.verifier.sign(msg)), ix], 'anchor_log');
     },
     async relayerBalance() { return BigInt(await conn.getBalance(payer.publicKey)); },
-    async incoming(sinceSlot, reference) {
+    async incoming(sinceSlot, reference, only) {
       const me = payer.publicKey.toBase58();
       const out: { signature: string; slot: bigint; lamports: bigint; reference: string }[] = [];
+      const look = async (signature: string, slot?: number) => {
+        // raw JSON-RPC: mainnet sends v1 transactions and web3.js 1.98's own getParsedTransaction rejects anything above v0
+        const res: any = await (conn as any)._rpcRequest('getTransaction', [signature, { encoding: 'jsonParsed', maxSupportedTransactionVersion: 1, commitment: 'confirmed' }]);
+        if (res?.error) throw new Error(`getTransaction ${signature}: ${res.error.message}`);
+        const t: any = res?.result;
+        if (!t?.meta || t.meta.err) return;
+        const all = [...t.transaction.message.instructions, ...(t.meta.innerInstructions || []).flatMap((x: any) => x.instructions)];
+        const memo = all.some((ix: any) => (ix.program === 'spl-memo' || String(ix.programId) === 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr') && String(ix.parsed ?? '').trim() === `pof:${reference}`);
+        if (!memo) return;
+        const lamports = all.filter((ix: any) => ix.program === 'system' && ix.parsed?.type === 'transfer' && ix.parsed.info?.destination === me && ix.parsed.info?.source !== me)
+          .reduce((x: bigint, ix: any) => x + BigInt(ix.parsed.info.lamports), 0n);
+        const at = BigInt(slot ?? t.slot);
+        if (lamports > 0n && at >= sinceSlot) out.push({ signature, slot: at, lamports, reference });
+      };
+      if (only) { await look(only); return out; }
       let before: string | undefined;
       for (let page = 0; page < 10; page++) { // back to the quote's slot, at most 1,000 signatures (A2-03, POF-16)
         const sigs = await conn.getSignaturesForAddress(payer.publicKey, { limit: 100, ...(before ? { before } : {}) }, 'confirmed');
@@ -226,17 +241,7 @@ export async function makeProgramChain(o: { web3: any; rpcUrl: string; rpcUrls?:
         for (const s0 of sigs) {
           if (s0.err || BigInt(s0.slot) < sinceSlot) continue;
           if (s0.memo && !String(s0.memo).includes(`pof:${reference}`)) continue; // the node's memo summary: skip other quotes cheaply
-          // raw JSON-RPC: mainnet sends v1 transactions and web3.js 1.98's own getParsedTransaction rejects anything above v0
-          const res: any = await (conn as any)._rpcRequest('getTransaction', [s0.signature, { encoding: 'jsonParsed', maxSupportedTransactionVersion: 1, commitment: 'confirmed' }]);
-          if (res?.error) throw new Error(`getTransaction ${s0.signature}: ${res.error.message}`);
-          const t: any = res?.result;
-          if (!t?.meta || t.meta.err) continue;
-          const all = [...t.transaction.message.instructions, ...(t.meta.innerInstructions || []).flatMap((x: any) => x.instructions)];
-          const memo = all.some((ix: any) => (ix.program === 'spl-memo' || String(ix.programId) === 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr') && String(ix.parsed ?? '').trim() === `pof:${reference}`);
-          if (!memo) continue;
-          const lamports = all.filter((ix: any) => ix.program === 'system' && ix.parsed?.type === 'transfer' && ix.parsed.info?.destination === me && ix.parsed.info?.source !== me)
-            .reduce((x: bigint, ix: any) => x + BigInt(ix.parsed.info.lamports), 0n);
-          if (lamports > 0n) out.push({ signature: s0.signature, slot: BigInt(s0.slot), lamports, reference });
+          await look(s0.signature, s0.slot);
         }
         if (BigInt(sigs[sigs.length - 1].slot) < sinceSlot) break;
         before = sigs[sigs.length - 1].signature;

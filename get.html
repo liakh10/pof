@@ -61,6 +61,7 @@
         <div class="panel-head"><h2 class="h2" id="s1">01 Wallet</h2><span class="label quiet" data-wallet-state>Not connected</span></div>
         <p>The wallet pays the network fees and, for a wallet certificate, is the subject. For an X handle or a badge it never appears on the certificate.</p>
         <div class="row"><button class="btn" type="button" data-act="connect">Connect a wallet</button></div>
+        <div class="note hot" data-paid-here hidden><strong>You already paid for a certificate in this browser.</strong><p>Connect the same wallet and open your vault to continue. Nothing is paid again.</p></div>
         <dl class="facts" data-wallet-facts hidden></dl>
       </section>
 
@@ -145,6 +146,13 @@
         <div class="kv"><span>Subject</span><span data-sum-subject>this wallet</span></div>
         <div class="kv"><span>Paid and submitted by</span><span data-sum-payer>your wallet</span></div>
         <div class="kv"><span>Fee</span><span data-sum-fee>read from the program</span></div>
+        <div class="note paid" data-paid hidden>
+          <strong>You already paid. Continue.</strong>
+          <p data-paid-what></p>
+          <p class="small" data-paid-other hidden></p>
+          <p class="small mono" data-paid-sig></p>
+          <div class="row"><button class="btn signal" type="button" data-act="continue">Continue</button><button class="btn ghost small" type="button" data-act="forget">Set this payment aside</button></div>
+        </div>
         <div class="row"><button class="btn signal" type="button" data-act="certify" disabled>Certify</button><button class="btn ghost small" type="button" data-act="stop" hidden>Stop waiting</button></div>
         <div class="progress" data-progress hidden><i></i></div>
         <ul class="checks" data-log aria-live="polite"></ul>
@@ -183,7 +191,7 @@
   <dl class="foot-facts">
     <div><dt>Program</dt><dd><a class="mono" href="https://solscan.io/account/pofP4QRRDXnmDN9CNYiAGHfwMEgM7sLWhVcUMpsbynT" rel="noopener" target="_blank">pofP4QRRDXnmDN9CNYiAGHfwMEgM7sLWhVcUMpsbynT</a></dd></div>
     <div><dt>Gate program</dt><dd><a class="mono" href="https://solscan.io/account/gatSToJMD8ZPLa85fKj6seYHUtYx4ah3ptZvLkisLPU" rel="noopener" target="_blank">gatSToJMD8ZPLa85fKj6seYHUtYx4ah3ptZvLkisLPU</a></dd></div>
-    <div><dt>Verifier bundle sha256</dt><dd class="mono">6529b82449b4855f058dad226d6240032a8a30c57f7d3be3b305c656ff32b897</dd></div>
+    <div><dt>Verifier bundle sha256</dt><dd class="mono">d290d07c117d3d0987747bf2c6ed90cccf63ead3a8a87dc087502a292c43ca7b</dd></div>
   </dl>
   <p class="foot-note">Built on Helius Privacy Rings. A certificate proves a minimum, never an amount, and it is only as private as the subject you choose.</p>
 </footer>

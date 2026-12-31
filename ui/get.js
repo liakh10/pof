@@ -41,7 +41,7 @@ function showError(e, where = '[data-error]') {
 const clearError = () => { const b = $('[data-error]'); b.hidden = true; b.innerHTML = ''; };
 const busy = (btn, on, label) => { if (!btn) return; if (on) { btn.dataset.label = btn.textContent; btn.innerHTML = `<span class="spinner"></span> ${esc(label || btn.textContent)}`; btn.disabled = true; } else { btn.textContent = btn.dataset.label || btn.textContent; btn.disabled = false; } };
 const val = name => Number($(`input[name="${name}"]:checked`)?.value ?? 0);
-const fmtUnits = (v, asset) => { const d = asset === 1 ? 6 : 9; const s = BigInt(v).toString().padStart(d + 1, '0'); const w = s.slice(0, -d), f = s.slice(-d).replace(/0+$/, '').slice(0, 4); return `${num(w)}${f ? '.' + f : ''}`; };
+const fmtUnits = (v, asset) => { const d = asset === 1 ? 6 : 9; const s = BigInt(v).toString().padStart(d + 1, '0'); const w = s.slice(0, -d), f = s.slice(-d).slice(0, 4).replace(/0+$/, ''); return `${num(w)}${f ? '.' + f : ''}`; };
 const SYM = ['SOL', 'USDC'];
 
 /* ------------------------------------------------------------------ load the client (the Rings hasher loads on demand) */
@@ -73,7 +73,7 @@ function onStatus(ev) {
     'subject:sign': ['subject', 'Sign the subject statement in your wallet. It names this vault, the tier and the payer.'], 'subject:sign-ring': ['subject', 'Sign for your Ring in your wallet.'],
     'attest:send': ['attest', 'The Verifier is checking your notes against the Rings tree.'], 'attest:done': ['attest', `The Verifier signed. Log entry ${ev.logIndex}.`, 'ok'], 'attest:refused': ['attest', 'The Verifier refused.', 'no'],
     'relay:pay': ['relay', ev.from === 'vault' ? `Paying the relayer ${ev.lamports ? fmtUnits(ev.lamports, 0) + ' SOL ' : ''}from the vault key: one transfer with its reference memo.` : `Approve the relay payment${ev.lamports ? ' of ' + fmtUnits(ev.lamports, 0) + ' SOL' : ''} in your wallet: one transfer with its reference memo.`], 'relay:done': ['relay', 'The relayer submitted the certificate.', 'ok'],
-    'relay:off': ['relay', 'The relayer is off: your wallet pays.', 'no'], 'credits:claimed': ['credits', `Relay credits added: ${ev.credited ?? ''}.`, 'ok'],
+    'relay:resume': ['relay', 'You already paid: looking at that certificate first.'], 'relay:off': ['relay', 'The relayer is off: your wallet pays.', 'no'], 'credits:claimed': ['credits', `Relay credits added: ${ev.credited ?? ''}.`, 'ok'],
   };
   const t = T[`${s}:${p}`];
   if (t && state.running === 'certify' || t && ['register', 'shield', 'sync'].includes(s)) log(t[0], t[1], t[2]);
@@ -142,7 +142,7 @@ function unlockShield() {
   step('shield', { done: ['wallet', 'vault'] });
   for (const a of ['shield', 'sync']) $(`[data-act="${a}"]`).disabled = !live() && a === 'shield';
   if (!live()) $('[data-shield-state]').textContent = 'Opens at launch';
-  readVault();
+  readVault(); showPaid();
 }
 
 /* ------------------------------------------------------------------ 3 shield */
@@ -197,6 +197,7 @@ function summary() {
   const asset = val('asset'), tier = val('tier') || 1, kind = val('kind');
   $('[data-sum-tier]').textContent = tierLabel(SYM[asset], tier);
   $('[data-sum-subject]').textContent = kind === 0 ? `this wallet (${state.wallet ? state.wallet.slice(0, 4) + '…' + state.wallet.slice(-4) : 'not connected'})` : kind === 1 ? (state.handle ? '@' + state.handle : 'an X handle, once linked') : 'a fresh badge key made in this page';
+  paidOther();
   $('[data-sum-payer]').textContent = kind === 0 ? 'your wallet' : 'the relayer, paid from your vault';
   if (state.wallet && state.vault && ORDER.indexOf(state.step) >= ORDER.indexOf('claim') && state.step !== 'done') step('certify', { done: ['wallet', 'vault', 'shield', 'claim'] });
   gate();
@@ -292,8 +293,8 @@ $('[data-act="credits"]').addEventListener('click', async e => {
 /* ------------------------------------------------------------------ 5 certify */
 let abort = null;
 $('[data-act="stop"]').addEventListener('click', () => abort && abort.abort());
-$('[data-act="certify"]').addEventListener('click', async e => {
-  const b = e.currentTarget;
+$('[data-act="certify"]').addEventListener('click', e => certifyNow(e.currentTarget));
+async function certifyNow(b) {
   clearError(); logEl.innerHTML = '';
   const asset = val('asset'), tier = val('tier') || 1, kind = val('kind');
   const d = $('input[name="delay"]:checked').value;
@@ -304,10 +305,11 @@ $('[data-act="certify"]').addEventListener('click', async e => {
   try {
     busy(b, true, 'Certifying');
     log('pick', 'Picking the fewest notes that reach the tier.');
-    await pof.waitForAge({ asset, tier, from: 'vault', signal: abort.signal });
+    // a certificate already paid for may only have to be sent again: the client settles it first and picks notes itself
+    if (!(kind !== 0 && state.paid)) await pof.waitForAge({ asset, tier, from: 'vault', signal: abort.signal });
     log('pick', 'Notes picked.', 'ok');
     const consented = $$('[data-consent]').length > 0;
-    const answer = await pof.certify({ asset, tier, subjectKind: kind, handle: state.handle, linkId: state.linkId, delaySlots, signal: abort.signal, payNow: consented && kind !== 0 });
+    const answer = await pof.certify({ asset, tier, subjectKind: kind, handle: state.handle, linkId: state.linkId, delaySlots, signal: abort.signal, payNow: consented && kind !== 0, payUnremembered: consented });
     let submitted = answer.relayed?.signature;
     if (kind === 0) {
       log('chain', 'Approve the certificate in your wallet. It must land within about 2 min of the Verifier signature.');
@@ -323,8 +325,42 @@ $('[data-act="certify"]').addEventListener('click', async e => {
   } catch (err) {
     if (err.code !== 'ABORTED') { showError(err); log('fail', (explain ? explain(err).title : err.message), 'no'); }
   } finally {
-    state.running = null; busy(b, false); $('[data-act="stop"]').hidden = true; gate();
+    state.running = null; busy(b, false); $('[data-act="stop"]').hidden = true; await showPaid(); warnings(); gate();
   }
+}
+
+/* a payment to the relayer that has not bought its certificate yet: said before anything else, and never paid twice */
+const what = r => `${r.kind === 1 ? '@' + r.value : 'a badge'}, ${tierLabel(SYM[r.asset], r.tier)}`;
+async function showPaid() {
+  const p = state.paid = pof && state.vault ? await pof.paid.get().catch(() => null) : null;
+  $('[data-paid]').hidden = !p;
+  paidOther();
+  if (!p) return;
+  $('[data-paid-here]').hidden = true;
+  $('[data-paid-what]').textContent = `${fmtUnits(p.lamports, 0)} SOL for ${what(p.request)}. The certificate is not on chain yet. Nothing is paid again.`;
+  $('[data-paid-sig]').textContent = p.payment ? `Payment ${p.payment.slice(0, 8)}…${p.payment.slice(-8)}` : '';
+  if (state.step !== 'done') step('certify', { done: ['wallet', 'vault', 'shield', 'claim'] });
+}
+function paidOther() {
+  const p = state.paid, box = $('[data-paid-other]'); $('[data-act="certify"]').hidden = false; if (!p) return;
+  const now = { kind: val('kind'), value: val('kind') === 1 ? (state.handle || '').toLowerCase() : null, asset: val('asset'), tier: val('tier') || 1 };
+  const same = ['kind', 'value', 'asset', 'tier'].every(k => now[k] === p.request[k]);
+  box.hidden = same || now.kind === 0;
+  $('[data-act="certify"]').hidden = same; // one way on for the certificate already paid for
+  if (!box.hidden) box.textContent = `You have ${now.kind === 1 && !now.value ? 'another certificate' : what(now)} chosen now. If the first one is not on chain, Certify uses this payment for the new choice, and the first one is not made.`;
+}
+$('[data-act="continue"]').addEventListener('click', e => {
+  const r = state.paid && state.paid.request; if (!r || state.running) return;
+  const set = (name, v) => { const el = $(`input[name="${name}"][value="${v}"]`); if (el) { el.checked = true; el.dispatchEvent(new Event('change', { bubbles: true })); } };
+  set('asset', r.asset); set('kind', r.kind);
+  const t = $(`input[name="tier"][value="${r.tier}"]`); if (t) { t.disabled = false; set('tier', r.tier); }
+  if (r.kind === 1) { if (state.handle !== r.value) state.linkId = null; state.handle = r.value; $('#handle').value = r.value; }
+  summary(); certifyNow(e.currentTarget);
+});
+$('[data-act="forget"]').addEventListener('click', async () => {
+  const p = state.paid; if (!p || state.running) return;
+  if (!confirm(`Set this payment aside?\n\nThis browser forgets it, and the next certificate is paid anew. The payment itself is not returned. Its signature:\n${p.payment || 'not known yet'}`)) return;
+  await pof.paid.forget(); await showPaid(); warnings(); credits(); gate();
 });
 
 /* ------------------------------------------------------------------ 6 share */
@@ -358,6 +394,7 @@ $('[data-kit-import]').addEventListener('change', async e => {
   src = await source();
   if (!live()) $('[data-prelaunch]').hidden = false;
   drawTiers();
+  try { $('[data-paid-here]').hidden = !Object.keys(localStorage).some(k => k.startsWith('pof:paid:v1:')); } catch {} // blocked storage remembers nothing
   try {
     const cfg = await src.chain().getConfig();
     if (cfg) $('[data-sum-fee]').textContent = cfg.feeLamports ? `${fmtUnits(cfg.feeLamports, 0)} SOL, none with 1,000,000 $${CFG.TICKER || 'POF'} or more` : 'none';
