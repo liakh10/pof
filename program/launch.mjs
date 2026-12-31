@@ -123,6 +123,20 @@ const start = DRY ? 0 : await conn.getBalance(dev, 'confirmed');
 console.log(`\n  ${NAME} · program ${q.PID.toBase58()}\n  dev ${dev.toBase58()} (${sol(start)} SOL)${DRY ? ' (simulation)' : ''}${LOCAL ? ' · local rehearsal' : ''}`);
 const spentSoFar = async () => (DRY ? '' : ` · dev spent ${sol(start - (await conn.getBalance(dev, 'confirmed')))} SOL so far`);
 
+// a blockhash that ran out does not prove the transaction is not on chain: the node that says "no such signature" may be a few
+// slots behind. Only two answers from nodes already past its last block count as "never landed"; no clear answer means stop.
+async function fate(sig, last) {
+  let past = 0, no = 0;
+  for (const end = Date.now() + 90_000; Date.now() < end; await sleep(LOCAL ? 300 : 2000)) {
+    try {
+      if (!past) { const e = await conn.getEpochInfo('confirmed'); if (e.blockHeight <= last) continue; past = e.absoluteSlot; }
+      const r = await conn.getSignatureStatuses([sig], { searchTransactionHistory: true }), st = r.value[0];
+      if (st && st.confirmationStatus && st.confirmationStatus !== 'processed') return st;
+      if (st || r.context.slot < past) no = 0; else if (++no === 2) return null;
+    } catch { no = 0; }
+  }
+  return 'unknown';
+}
 async function send(ixs, label, { extra = [], units = 400_000 } = {}) {
   const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash('confirmed');
   const tx = new VersionedTransaction(new TransactionMessage({ payerKey: dev, recentBlockhash: blockhash, instructions: [ComputeBudgetProgram.setComputeUnitLimit({ units }), ComputeBudgetProgram.setComputeUnitPrice({ microLamports: LOCAL ? 0 : 200_000 }), ...ixs] }).compileToV0Message());
@@ -136,7 +150,13 @@ async function send(ixs, label, { extra = [], units = 400_000 } = {}) {
     await sleep(LOCAL ? 500 : 1500);
     const st = (await conn.getSignatureStatuses([sig])).value[0];
     if (st && st.confirmationStatus && st.confirmationStatus !== 'processed') { if (st.err) { console.log(`  ${label} FAILED ${JSON.stringify(st.err)}`); process.exit(1); } break; }
-    if ((await conn.getBlockHeight('confirmed')) > lastValidBlockHeight) { console.log(`  ${label}: expired, sending it again`); return send(ixs, label, { extra, units }); }
+    if ((await conn.getBlockHeight('confirmed')) > lastValidBlockHeight) {
+      const st = await fate(sig, lastValidBlockHeight);
+      if (st === 'unknown') { console.log(`  ${label}: no node says for sure whether it landed, so it was not sent again. Look at https://solscan.io/tx/${sig}, wait a minute, then run the same command again. Stopped\n`); process.exit(1); }
+      if (st && st.err) { console.log(`  ${label} FAILED ${JSON.stringify(st.err)}`); process.exit(1); }
+      if (st) break;
+      console.log(`  ${label}: expired, sending it again`); return send(ixs, label, { extra, units });
+    }
     if (i % 2 === 1) await conn.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 0 }).catch(() => {});
   }
   console.log(`  ${t()}  ${label}  ${sig}${await spentSoFar()}`);
