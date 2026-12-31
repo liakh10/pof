@@ -170,7 +170,7 @@
 .page-home .seal-wrap { order: 3; position: relative; left: auto; top: auto; width: 100%; max-width: 600px; height: auto; margin: 22px auto 0; }
 .page-home .film-cap { order: 4; margin-top: 14px; text-align: center; align-self: center; }
 .page-home .live { order: 5; }
-.page-home .lead { order: 6; margin-top: 24px; }
+.page-home .lead { order: 2; margin-top: 16px; }
 .page-home .col-right { display: contents; }
 .page-home .cc { order: 7; width: 100%; margin: 40px 0 8px; }
 .page-home .notes { order: 8; margin-top: 36px; }
@@ -269,7 +269,7 @@
 .big .page-home .seal-wrap { order: 3; position: relative; left: auto; top: auto; width: 100%; max-width: 600px; height: auto; margin: 22px auto 0; }
 .big .page-home .film-cap { order: 4; margin-top: 14px; text-align: center; align-self: center; }
 .big .page-home .live { order: 5; }
-.big .page-home .lead { order: 6; margin-top: 24px; }
+.big .page-home .lead { order: 2; margin-top: 16px; }
 .big .page-home .col-right { display: contents; }
 .big .page-home .cc { order: 7; width: 100%; margin: 40px 0 8px; }
 .big .page-home .notes { order: 8; margin-top: 36px; }
