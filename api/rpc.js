@@ -85,6 +85,14 @@ export function notServed(text) {
   return list.length > 0 && list.every(x => x?.error && (x.error.code === -32601 || /personal token|excluded from account secondary indexes/i.test(String(x.error.message))));
 }
 
+/** The public node forgets old blocks: its "null" for a signature is no proof that the transaction never landed, and a page
+ *  would let its holder pay again. What it does find is passed on. */
+export function unsureStatus(text, answer) {
+  if (!/"searchTransactionHistory"\s*:\s*true/.test(text)) return false;
+  let j; try { j = JSON.parse(answer); } catch { return true; }
+  return (Array.isArray(j) ? j : [j]).some(x => Array.isArray(x?.result?.value) && x.result.value.includes(null));
+}
+
 export async function forward(text, env, net, fetchImpl = fetch) {
   const ups = upstreams(env, net).filter(u => u !== PUBLIC_NODE || !history(text));
   let last = null, refused = null;
@@ -95,6 +103,7 @@ export async function forward(text, env, net, fetchImpl = fetch) {
       clearTimeout(t);
       if (r.status === 429 || r.status >= 500) { last = `upstream ${r.status}`; continue; }
       const answer = scrub(await r.text());
+      if (ups[i] === PUBLIC_NODE && r.status === 200 && unsureStatus(text, answer)) { last = "no node that keeps history"; continue; }
       // a node that will not serve the method, or shuts us out: the next one may; the refusal itself goes back only when all do
       if (r.status === 401 || r.status === 403 || notServed(answer)) { refused = { status: notServed(answer) ? 200 : 502, text: answer }; continue; }
       return { status: r.status, text: answer };

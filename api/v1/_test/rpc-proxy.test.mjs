@@ -32,3 +32,11 @@ test("when no node serves it the refusal goes back, and a shut door is an error,
   assert.equal(b.status, 502);
   assert.ok(JSON.parse(b.text).error);
 });
+test("a public node that keeps no history cannot say that a transaction never landed; what it finds is passed on", async () => {
+  const ask = JSON.stringify(call("getSignatureStatuses", [["sig"], { searchTransactionHistory: true }])), node = value => ({ jsonrpc: "2.0", id: 1, result: { context: { slot: 9 }, value: [value] } });
+  const from = value => async url => (/publicnode/.test(url) ? res(200, node(value)) : res(429, {}));
+  assert.equal((await forward(ask, env, "mainnet", from(null))).status, 502);
+  const found = { slot: 8, err: null, confirmationStatus: "finalized" };
+  assert.deepEqual(JSON.parse((await forward(ask, env, "mainnet", from(found))).text), node(found));
+  assert.deepEqual(JSON.parse((await forward(ask, env, "mainnet", async () => res(200, node(null)))).text), node(null), "a node of our own keeps history: its answer counts");
+});

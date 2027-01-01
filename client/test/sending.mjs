@@ -8,7 +8,7 @@ const at = process.argv.indexOf('--root'), dir = at > 0 ? path.resolve(process.a
 const later = globalThis.setTimeout; globalThis.setTimeout = (f, ms, ...a) => later(f, ms / 400, ...a);
 const store = new Map(), bus = new EventTarget(), told = [];
 const put = (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
-put('window', globalThis); put('localStorage', { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) });
+put('window', globalThis); put('localStorage', { getItem: k => store.get(k) ?? null, setItem: (k, v) => { if (c.full) throw Error('full'); store.set(k, String(v)); }, removeItem: k => store.delete(k) });
 put('addEventListener', bus.addEventListener.bind(bus)); put('removeEventListener', bus.removeEventListener.bind(bus)); put('dispatchEvent', bus.dispatchEvent.bind(bus));
 put('navigator', { userAgent: 'test' });
 const W3 = await import('../dist/web3.js');
@@ -17,11 +17,11 @@ const kp = Keypair.generate(), shop = Keypair.generate().publicKey, thief = Keyp
 const wire = b => VersionedTransaction.deserialize(Uint8Array.from(Buffer.from(b, 'base64')));
 /* ---- the chain */
 const c = {};
-const calm = () => Object.assign(c, { height: 100, landed: new Map(), sims: [], sends: [], asked: 0, statusDown: false, simDown: false, simErr: null, sendErr: null, loses: false, fails: null, storedAtSend: null });
+const calm = () => Object.assign(c, { slot: 1000, at: 1000, sure: 'confirmed', full: false, step: 40, height: 100, landed: new Map(), sims: [], sends: [], asked: 0, statusDown: false, simDown: false, simErr: null, sendErr: null, loses: false, fails: null, storedAtSend: null });
 calm();
 const hash = () => PublicKey.unique().toBase58();
 const answer = (m, p) => {
-  if (m === 'getLatestBlockhash') return { value: { blockhash: hash(), lastValidBlockHeight: c.height + 150 } };
+  if (m === 'getLatestBlockhash') return p[0].commitment === 'finalized' ? { context: { slot: c.slot }, value: { blockhash: hash(), lastValidBlockHeight: (c.height += c.step) + 150 } } : { value: { blockhash: hash(), lastValidBlockHeight: c.height + 150 } };
   if (m === 'getBalance') return { value: 1_000_000_000 };
   if (m === 'getBlockHeight') return c.height += 40;
   if (m === 'getRecentPrioritizationFees') return [];
@@ -33,7 +33,7 @@ const answer = (m, p) => {
     if (c.sendErr) throw c.sendErr;
     return sig;
   }
-  if (m === 'getSignatureStatuses') { c.asked++; if (c.statusDown) throw Error('busy'); return { value: p[0].map(s => c.landed.has(s) ? { slot: 9, err: c.landed.get(s), confirmationStatus: 'confirmed' } : null) }; }
+  if (m === 'getSignatureStatuses') { c.asked++; if (c.statusDown) throw Error('busy'); return { context: { slot: c.at }, value: p[0].map(s => c.landed.has(s) ? { slot: 9, err: c.landed.get(s), confirmationStatus: c.sure } : null) }; }
   throw Error('not served: ' + m);
 };
 globalThis.fetch = async (u, o) => { const b = JSON.parse(o.body); try { return new Response(JSON.stringify({ id: b.id, result: answer(b.method, b.params) })); } catch (e) { return new Response(JSON.stringify({ id: b.id, error: { code: e.code || -32000, message: e.message, data: e.data } })); } };
@@ -88,6 +88,19 @@ await test('pressing again while the first is unseen looks first and signs nothi
   assert.equal((await done(run)).ok, true); assert.equal(w.opened, 2);
 });
 await test('a trial run that takes more than the page allows: the wallet stays closed', async () => { const e = await done(() => wallet.send(pay(), { least: -1_000_000 })); assert.equal(w.opened, 0); assert.match(e.message, /more than the .* this page allows/); });
+/* the four ways a payment could be made twice, or never again */
+const lost = async run => { c.loses = true; c.step = 0; const e = await done(run); assert.equal(e.state, 'unseen'); assert.equal(w.opened, 1); };
+await test('the last block is past, but the node that answers is behind: not expired, nothing signed', async run => { await lost(run); c.step = 400; c.at = 999; await done(run); assert.equal(w.opened, 1); c.at = 1000; c.loses = false; assert.equal((await done(run)).ok, true); assert.equal(w.opened, 2); });
+await test('an hour on the visitor\'s clock settles nothing', async run => { await lost(run); const now = Date.now; Date.now = () => now() + 3_600_000; try { await done(run); } finally { Date.now = now; } assert.equal(w.opened, 1); });
+await test('a failure only one node has seen is not final', async run => { c.fails = { InstructionError: [0, { Custom: 1 }] }; c.sure = 'processed'; c.step = 0; const e = await done(run); assert.equal(e.state, 'unseen'); await done(run); assert.equal(w.opened, 1); c.sure = 'finalized'; c.fails = null; c.landed = new Map([...c.landed].map(([k]) => [k, null])); assert.match((await done(run)).message, /has landed after all/); assert.equal(w.opened, 1); });
+await test('refused by one node, but the chain has a first sight of it: kept, nothing signed again', async run => { c.sure = 'processed'; c.step = 0; c.sendErr = Object.assign(Error('Transaction simulation failed'), { code: -32002 }); const e = await done(run); assert.notEqual(e.ok, true); assert.equal([...store.values()].join('').includes('signature'), true); await done(run); assert.equal(w.opened, 1); });
+await test('a full storage: this window still remembers, and lets go', async run => { c.full = true; await lost(run); await done(run); assert.equal(w.opened, 1); c.step = 400; c.loses = false; assert.equal((await done(run)).ok, true); assert.equal(w.opened, 2); });
+await test('another window sent while the wallet was open: this one sends nothing', async run => { await done(run); const key = [...store.keys()].find(k => /sent/.test(k)); w.opened = 0; c.sends = []; w.change = t => { store.set(key, JSON.stringify([{ signature: 'other', payer: kp.publicKey.toBase58(), last: 9e9 }])); return t; }; const e = await done(run); assert.equal(w.opened, 1); assert.equal(c.sends.length, 0); assert.match(e.message, /Another window/); });
+await test('broken entries in the storage block nobody', async run => { await done(run); const key = [...store.keys()].find(k => /sent/.test(k)); store.set(key, '[null,5,{}]'); assert.equal((await done(run)).ok, true); store.set(key, '{'); assert.equal((await done(run)).ok, true); });
+await test('the page is told the signature after signing and before sending, and can still stop it', async () => {
+  let told = null; assert.equal((await done(() => wallet.send(pay(), { signed: s => { told = s; assert.equal(c.sends.length, 0); } }))).ok, true); assert.equal(told, base58(wire(c.sends[0]).signatures[0]));
+  c.sends = []; const e = await done(() => wallet.send(pay(), { signed: () => { throw Object.assign(Error('no'), { state: 'unsent', code: 'PAID_OTHER_TAB' }); } })); assert.equal(e.code, 'PAID_OTHER_TAB'); assert.equal(c.sends.length, 0); assert.equal((await done(() => wallet.send(pay()))).ok, true, 'nothing is left behind');
+});
 if (wallet.sendOwn) {
   const own = async (n = 1) => { const t = new Transaction({ feePayer: kp.publicKey, blockhash: hash(), lastValidBlockHeight: c.height + 150 }); pay(n).forEach(i => t.add(i)); t.sign(kp); return wallet.sendOwn(t.serialize(), kp.publicKey.toBase58(), c.height + 150); };
   ways.length = 0; ways.push(['sendOwn', () => own()]);

@@ -36,15 +36,19 @@ export function priorityLamports(ixs) {
   for (const ix of ixs) if (programOf(ix) === BUDGET) { if (ix.data[0] === 2) units = view(ix.data).getUint32(1, true); if (ix.data[0] === 3) price = Number(view(ix.data).getBigUint64(1, true)); }
   return Math.ceil(Math.min(units, 1_400_000) * price / 1e6);
 }
+/* the chain's three ways to say that the payer cannot pay; a wallet that never held SOL is "AccountNotFound" there */
+const tooLittle = v => v.err === 'AccountNotFound' || v.err === 'InsufficientFundsForFee' || !!(v.err && v.err.InsufficientFundsForRent && v.err.InsufficientFundsForRent.account_index === 0) || (!!v.err && /insufficient lamports/i.test((v.logs || []).join(' ')));
 const refusedByUser = e => !!e && (e.code === 4001 || /user rejected|rejected the request|request rejected|user denied|declined|cancel|closed the modal/i.test(String(e.message || e)));
 
 export function makeSender({ web3, rpc, me, signAll, key, notice = () => {}, pause = 1500 }) {
   const { VersionedTransaction, TransactionMessage } = web3;
   /* ---- the transactions sent from this browser whose end is not known yet */
-  let memory = [];
-  const read = () => { try { const v = JSON.parse(localStorage.getItem(key) || '[]'); return Array.isArray(v) ? v : []; } catch { return memory; } };
-  const write = list => { memory = list; try { localStorage.setItem(key, JSON.stringify(list)); } catch {} };
-  const forget = signature => write(read().filter(r => r.signature !== signature));
+  let memory = [], blind = false; // blind: the storage did not take the last list (full, or closed), so this window's own copy counts too
+  const over = new Set(); // settled in this window, whatever a full storage still says
+  const sane = v => (Array.isArray(v) ? v : []).filter(r => r && typeof r.signature === 'string' && !over.has(r.signature));
+  const read = () => { let v = null; try { v = sane(JSON.parse(localStorage.getItem(key) || '[]')); } catch {} return v && !blind ? v : [...(v || []), ...sane(memory).filter(m => !(v || []).some(r => r.signature === m.signature))]; };
+  const write = list => { memory = list; try { localStorage.setItem(key, JSON.stringify(list)); blind = false; } catch { blind = true; } };
+  const forget = signature => { over.add(signature); write(read()); };
   const remember = rec => write([...read().filter(r => r.signature !== rec.signature), rec].slice(-20));
 
   const compile = (payer, blockhash, ixs, tables, legacy) => { const m = new TransactionMessage({ payerKey: payer, recentBlockhash: blockhash, instructions: ixs }); return new VersionedTransaction(legacy ? m.compileToLegacyMessage() : m.compileToV0Message(tables)); };
@@ -61,6 +65,7 @@ export function makeSender({ web3, rpc, me, signAll, key, notice = () => {}, pau
       if (v && v.err !== 'BlockhashNotFound') break; // a node a moment behind does not know the blockhash yet
     }
     if (!v || v.err === undefined || v.err === 'BlockhashNotFound') throw fail('The chain did not answer the trial run. Nothing was signed or sent', 'unsent', { human: true });
+    if (tooLittle(v)) throw fail(`${before === 0 ? 'This wallet has no SOL' : before === null ? 'This wallet has too little SOL' : `This wallet holds ${solText(before)} SOL, too little`} for this and its network fee. Nothing was signed or sent: add SOL to it and press again`, 'unsent', { human: true, logs: v.logs, err: v.err });
     if (v.err) throw fail(`simulation failed: ${what}: ${JSON.stringify(v.err)}`, 'unsent', { logs: v.logs, err: v.err });
     const after = v.accounts && v.accounts[0] ? v.accounts[0].lamports : null;
     return { units: v.unitsConsumed, logs: v.logs, change: before === null || after === null ? null : after - before };
@@ -73,17 +78,19 @@ export function makeSender({ web3, rpc, me, signAll, key, notice = () => {}, pau
     if (t.change < Number(least)) throw fail(`The trial run gives less than this page showed (${t.change < 0 ? '-' : ''}${solText(t.change)} SOL, after fees it should be at least ${Number(least) < 0 ? '-' : ''}${solText(Number(least))}). Nothing was signed or sent: look at the new figures and press again`, 'unsent', { human: true });
   };
 
-  /* ---- where a sent transaction ended. The height is read before the status, and only an answer that says "not there"
-     counts: a status that could not be read is not a missing transaction */
+  /* ---- where a sent transaction ended. "Expired" needs the finalized height, read first, past the last valid block and a "not there"
+     from a node that is at least that far itself: a status that could not be read, or a node that is behind, is not a missing transaction */
+  const tip = () => rpc('getLatestBlockhash', [{ commitment: 'finalized' }]).then(r => (r.value.lastValidBlockHeight > 0 && r.context.slot >= 0 ? { height: r.value.lastValidBlockHeight - 150, slot: r.context.slot } : null)).catch(() => null); // a blockhash lives 150 blocks
   async function look(rec, ended = true) {
-    const height = ended && rec.last ? await rpc('getBlockHeight', [{ commitment: 'finalized' }]).catch(() => 0) : 0;
+    const t = ended ? await tip() : null;
+    // a guard's own blockhash has no known height: no blockhash of today lives longer than this
+    if (t && !rec.last) { rec.last = t.height + 300; write(read().map(r => r.signature === rec.signature ? { ...r, last: rec.last } : r)); }
     const r = await rpc('getSignatureStatuses', [[rec.signature], { searchTransactionHistory: true }]).catch(() => null);
     if (!r || !Array.isArray(r.value)) return { state: 'unread' };
     const s = r.value[0];
-    if (s && s.err) return { state: 'failed', err: s.err };
-    if (s && (s.confirmationStatus === 'confirmed' || s.confirmationStatus === 'finalized')) return { state: 'landed', status: s };
-    if (s) return { state: 'unseen' };
-    return { state: (rec.last ? height > rec.last : ended && Date.now() - rec.at > 600_000) ? 'expired' : 'unseen' }; // a guard's own blockhash has no known height: ten minutes is far past any blockhash
+    if (s && (s.confirmationStatus === 'confirmed' || s.confirmationStatus === 'finalized')) return s.err ? { state: 'failed', err: s.err } : { state: 'landed', status: s };
+    if (s) return { state: 'unseen', known: true }; // one node's first sight of it, good or bad, may still turn
+    return { state: t && t.height > rec.last && r.context && r.context.slot >= t.slot ? 'expired' : 'unseen' };
   }
   const failedText = err => 'the transaction failed on chain: ' + JSON.stringify(err) + ' · only the network fee was spent';
   async function settle(rec, raw, turns = 100) {
@@ -115,6 +122,8 @@ export function makeSender({ web3, rpc, me, signAll, key, notice = () => {}, pau
     }
   }
 
+  /* the wallet was open for a while: another window may have sent from it meanwhile */
+  const alone = payer => { if (read().some(r => r.payer === String(payer))) throw fail('Another window sent a transaction from this wallet meanwhile. Nothing was sent from this one: wait a minute, then press again', 'unsent', { human: true }); };
   /* the wallet signs; what comes back must be what was tried */
   async function signed(txs, tables) {
     const given = txs.map(t => t.serialize());
@@ -122,6 +131,7 @@ export function makeSender({ web3, rpc, me, signAll, key, notice = () => {}, pau
     try { back = await signAll(given.map(b => VersionedTransaction.deserialize(b))); }
     catch (e) { if (e && e.state) throw e; if (refusedByUser(e)) throw Object.assign(fail('Declined in the wallet · nothing was sent', 'declined'), { code: 4001 }); throw fail('The wallet did not sign: ' + String((e && e.message) || e).slice(0, 160) + ' · nothing was sent', 'unsent', { human: true }); }
     if (!back || back.length !== given.length) throw fail('The wallet did not sign everything. Nothing was sent', 'unsent', { human: true });
+    alone(txs[0].message.staticAccountKeys[0]);
     return back.map((b, i) => {
       const tx = VersionedTransaction.deserialize(b), was = VersionedTransaction.deserialize(given[i]);
       let ok = false;
@@ -140,7 +150,7 @@ export function makeSender({ web3, rpc, me, signAll, key, notice = () => {}, pau
     catch (e) {
       if (e && e.code === -32002 && !/already been processed|blockhash ?not ?found/i.test(e.message)) { // an unknown blockhash is settled by waiting for its height, never by signing again at once
         let missing = 0;
-        for (let i = 0; i < 3; i++) { if (i) await sleep(pause); const r = await look(rec, false); if (r.state === 'landed' || r.state === 'failed') { missing = 0; break; } if (r.state === 'unseen') missing++; }
+        for (let i = 0; i < 3; i++) { if (i) await sleep(pause); const r = await look(rec, false); if (r.state === 'landed' || r.state === 'failed') { missing = 0; break; } if (r.state === 'unseen' && !r.known) missing++; }
         if (missing === 3) { forget(signature); throw Object.assign(fail('the signed transaction was refused: ' + JSON.stringify((e.data && e.data.err) || e.message) + ' · nothing was sent', 'unsent'), { logs: e.data && e.data.logs, err: e.data && e.data.err }); }
       }
     }
@@ -166,6 +176,7 @@ export function makeSender({ web3, rpc, me, signAll, key, notice = () => {}, pau
     const [s] = await signed([tx], tables);
     if (extra.length) s.tx.sign(extra);
     if (s.changed) enough(await trial(s.tx.serialize(), payer, 'after the wallet changed it', true), least);
+    alone(payer);
     return release(s.tx, payer, s.sameHash ? fresh.lastValidBlockHeight : 0, label);
   }
   /* two transactions that must land in order, one approval. The first is tried before the wallet opens; the second can

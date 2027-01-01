@@ -6,7 +6,7 @@ import { PublicKey, Transaction, TransactionInstruction, ComputeBudgetProgram, B
 let CHAIN = 'solana:mainnet';
 export const setChain = c => { CHAIN = c; };
 import { rpc } from './chain.js';
-import { makeSender } from './sending.js';
+import { makeSender, base58 } from './sending.js';
 
 const found = new Map();
 function register(w) { if (w && w.name && w.accounts && w.features && w.features['solana:signAndSendTransaction'] || (w && w.features && w.features['solana:signTransaction'])) found.set(w.name, w); }
@@ -163,7 +163,7 @@ export const toWeb3 = ix => new TransactionInstruction({ programId: new PublicKe
 /* ---- sending (sending.js): the exact bytes are tried before the wallet opens, the wallet only signs, what it returns is
    compared with what was tried, the signature is kept before the bytes leave, and the next press looks where they went */
 const notice = text => { try { dispatchEvent(new CustomEvent('wallet:notice', { detail: text })); } catch {} };
-let size = 0, cosign = []; // keys this page holds for the transaction being signed: a vault key, { publicKey, sign(message) => 64 bytes }
+let size = 0, told = null, cosign = []; // keys this page holds for the transaction being signed: a vault key, { publicKey, sign(message) => 64 bytes }
 async function signAll(txs) {
   const back = [];
   for (const t of txs) {
@@ -177,6 +177,7 @@ async function signAll(txs) {
     const signed = VersionedTransaction.deserialize(Uint8Array.from(bytes));
     for (const s of cosign) signed.addSignature(new PublicKey(s.publicKey), Uint8Array.from(await s.sign(signed.message.serialize())));
     back.push(signed.serialize()); size = back[back.length - 1].length;
+    if (told) await told(base58(signed.signatures[0])); // signed and not sent: the caller writes it down, or throws and nothing leaves
   }
   return back;
 }
@@ -184,17 +185,19 @@ const sender = makeSender({ web3: { VersionedTransaction, TransactionMessage }, 
 /* LIVE in config.js is the last step of the launch: until then no wallet opens for money on the public site */
 const LOCAL = typeof location === 'undefined' || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
 const budget = (ixs, units, price) => [ComputeBudgetProgram.setComputeUnitLimit({ units }), ...(price ? [ComputeBudgetProgram.setComputeUnitPrice({ microLamports: price })] : []), ...ixs];
-async function go(instructions, { cosigners = [], units = 0, price = 0, least, ...how }) {
+async function go(instructions, { cosigners = [], units = 0, price = 0, least, signed = null, ...how }) {
   if (!LOCAL && !(globalThis.POF && globalThis.POF.LIVE === true)) throw Object.assign(Error('This opens when the launch has finished. Nothing was signed.'), { state: 'unsent', human: true });
-  cosign = cosigners;
+  cosign = cosigners; told = signed;
   let r;
   try { r = await sender.run(instructions, { ...how, price, budget, units, least }); }
   catch (e) { throw named(e); }
-  finally { cosign = []; }
+  finally { cosign = []; told = null; }
   return { signature: r.signature, size, wait: () => r.wait().then(s => ({ signature: r.signature, slot: BigInt(s.slot) }), e => { throw named(e); }) };
 }
 const named = e => { if (e && e.state === 'declined') return Object.assign(e, { code: 'DECLINED', silent: true, declined: true }); if (e && e.state === 'unseen') return Object.assign(e, { code: 'UNSEEN' }); return e; };
-/* a legacy transaction, every wallet signs these. least: lamports the wallet may change by at the least, negative when paying */
+/* a legacy transaction, every wallet signs these. least: lamports the wallet may change by at the least, negative when paying.
+   signed(signature): called once the wallet has signed and before anything is sent */
+export const tellsSigned = true;
 export const send = (instructions, opts = {}) => go(instructions, { ...opts, legacy: true });
 /* the same with a version 0 message over address lookup tables ({ key, state: { addresses } }), for a transaction that does
    not fit a legacy message (zk-flow.js: certify_zk with 4 notes). Wallets that sign only legacy messages refuse it. */

@@ -26,11 +26,21 @@ const url = s => `http://127.0.0.1:${s.address().port}`;
 
 test('a paid quote is remembered, resumed and never paid twice', { skip: !up && 'no local validator on ' + RPC, timeout: 900_000 }, async t => {
   const cloned = new Uint8Array(Buffer.from(fs.readFileSync(tree, 'utf8'), 'base64'));
-  let node = 'well'; // 'blind': no transaction is ever seen; 'lossy': a send is answered and thrown away
+  let node = 'well'; // 'blind': no transaction is ever seen; 'lossy': a send is answered and thrown away;
+    // 'behind': long past every last block, and the node that is asked has not got there; 'first': one node's first sight says it failed
+  let sending = null; const asked = new Set();
   const proxy = await listen(async (q, a, b) => {
-    const j = JSON.parse(b), say = result => a.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: j.id, result }));
+    const j = JSON.parse(b); asked.add(j.method); if (j.method === 'sendTransaction' && sending) await sending();
+    const say = result => a.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: j.id, result }));
     if (node === 'blind' && j.method === 'getSignatureStatuses') return say({ context: { slot: 1 }, value: [null] });
     if (node === 'lossy' && j.method === 'sendTransaction') return say(V.toB58(Buffer.from(j.params[0], 'base64').subarray(1, 65)));
+    if (node === 'first' && j.method === 'getSignatureStatuses') return say({ context: { slot: 1 }, value: [{ slot: 1, err: { InstructionError: [0, { Custom: 1 }] }, confirmationStatus: 'processed' }] });
+    if (node === 'behind') {
+      if (j.method === 'getSignatureStatuses') return say({ context: { slot: 1 }, value: [null] });
+      if (j.method === 'getTransaction') return say(null);
+      if (j.method === 'getSignaturesForAddress') return j.params[1].minContextSlot > 1 ? a.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: j.id, error: { code: -32016, message: 'Minimum context slot has not been reached' } })) : say([]);
+      if (j.method === 'getBlockHeight' || (j.method === 'getLatestBlockhash' && j.params[0].commitment === 'finalized')) { const x = await jsonRpc(RPC)(j.method, j.params); return say(j.method === 'getBlockHeight' ? x + 5000 : { ...x, value: { ...x.value, lastValidBlockHeight: x.value.lastValidBlockHeight + 5000 } }); }
+    }
     const r = await fetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body: b }); a.writeHead(r.status, { 'content-type': 'application/json' }).end(await r.text());
   });
 
@@ -53,7 +63,7 @@ test('a paid quote is remembered, resumed and never paid twice', { skip: !up && 
       return { signature: 'sig' + landed, lamports: 13_010_000n };
     } };
   const relayer = new V.Relayer({ address: relayerKey.address, verifierKey: signer.publicKey, programId, dailyCapLamports: 10_000_000_000n, balanceFloorLamports: 0n, quoteTtlSec: 1800, free: false, hmacKey: crypto.randomBytes(32) }, store, chain, log);
-  let quotes = 0, cutOnce = false;
+  let quotes = 0, cutOnce = false, free = 0;
   const site = await listen(async (q, a, b) => {
     const send = (code, j) => a.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(j, (_, v) => (typeof v === 'bigint' ? String(v) : v)));
     try {
@@ -116,11 +126,37 @@ test('a paid quote is remembered, resumed and never paid twice', { skip: !up && 
     });
     await t.test('a payment that is not seen is waited for, one that never landed is not counted as paid', async () => {
       node = 'blind'; const e = await no(pof.certify(badge)); assert.ok(['PAY_WAIT', 'RELAY_LOW'].includes(e.code), e.code); assert.equal(e.paid, true); assert.equal(await payments(), ++paid);
-      node = 'well'; assert.ok((await pof.certify(badge)).relayed.certificate); assert.equal(await payments(), paid);
+      const kept = (await pof.paid.get()).payment;
+      for (node of ['behind', 'first']) { const x = await no(pof.certify(badge)); assert.equal(x.code, 'PAY_WAIT', node); assert.equal(x.paid, true); assert.equal((await pof.paid.get()).payment, kept, node); }
+      node = 'well'; const r = await pof.certify(badge); assert.ok(r.relayed.certificate); assert.equal(r.payment, kept); assert.equal(await payments(), paid);
       node = 'lossy'; let x = await no(pof.certify(badge)); for (let i = 0; i < 4 && x.code === 'PAY_WAIT'; i++) x = await no(pof.certify({ ...badge, payNow: false }));
       assert.ok(['PAY_NEVER', 'CREDITS_NEEDED'].includes(x.code), x.code); assert.equal(await payments(), paid); assert.equal(await pof.paid.get(), null);
       node = 'well'; assert.ok((await pof.certify(badge)).relayed.certificate); assert.equal(await payments(), ++paid);
     });
-    assert.equal(quotes, paid + 2, 'one quote for each payment, one for the full disk and one for the lost send'); void owner;
+    await t.test('paid from the wallet: the signature is kept before the payment leaves, and a payment without one is not given up early', async () => {
+      const own = { ...badge, allowWalletPayer: true }; let before = null;
+      const P = nodeWallet(url(proxy), W.keypair); const p = await visit({ wallet: P }); // this wallet sends through the same node
+      sending = async () => { sending = null; before = await pof.paid.get(); };
+      const r = await p.certify(own); assert.ok(r.relayed.certificate); assert.equal(before.payment, r.payment, 'written down before it left'); assert.equal(await payments(), ++paid);
+      // a wallet that does not tell its signature, and a page that closes under it
+      const Q = { ...nodeWallet(RPC, W.keypair), tellsSigned: false }, send = Q.send; Q.send = async (ix, o) => { await send(ix, { ...o, signed: null }); node = 'behind'; throw Error('the page was closed'); };
+      const q = await visit({ wallet: Q }), e = await no(q.certify(own)); assert.equal(e.code, 'PAY_WAIT', e.message); assert.equal(e.paid, true); assert.equal((await pof.paid.get()).payment, null);
+      node = 'well'; const again = await pof.certify(badge); assert.ok(again.payment); assert.ok(again.relayed.certificate); assert.equal(await payments(), ++paid, 'the one that was on its way, and no other');
+      // declined: nothing was sent and nothing is remembered
+      P.prompt = async () => { throw Object.assign(Error('declined'), { state: 'declined' }); }; assert.equal((await no(p.certify(own))).state, 'declined'); assert.equal(await pof.paid.get(), null); free++;
+    });
+    await t.test('a second window pays while the wallet is open: the first sends nothing and leaves that record alone', async () => {
+      const P = nodeWallet(url(proxy), W.keypair), p = await visit({ wallet: P }), other = await visit(); let theirs = null;
+      P.prompt = async () => { assert.ok(await other.paid.get()); await other.paid.forget(); assert.equal(await other.paid.get(), null, 'set aside is gone'); mode = 'low'; const x = await no(other.certify(badge)); assert.equal(x.code, 'RELAY_LOW', String(x.cause?.message || x.message)); theirs = (await other.paid.get()).payment; };
+      const e = await no(p.certify({ ...badge, allowWalletPayer: true })); assert.equal(e.code, 'PAID_OTHER_TAB', e.message); assert.equal(await payments(), ++paid, 'one payment, the other window\'s'); assert.equal((await pof.paid.get()).payment, theirs); free++;
+      mode = 'well'; const r = await pof.certify(badge); assert.equal(r.payment, theirs); assert.ok(r.relayed.certificate); assert.equal(await payments(), paid);
+      // set aside in the other window while the wallet is open: nothing is sent either
+      P.prompt = () => other.paid.forget(); assert.equal((await no(p.certify({ ...badge, allowWalletPayer: true }))).code, 'PAID_OTHER_TAB'); assert.equal(await payments(), paid); free++;
+    });
+    await t.test('the site serves every method the client asked the node for', async () => {
+      const { refuse } = await import('../../api/rpc.js'); assert.ok(asked.size > 8);
+      for (const method of asked) if (method !== 'requestAirdrop' && !/ProgramAccounts/.test(method)) assert.equal(refuse({ jsonrpc: '2.0', method, params: [] }), null, method);
+    });
+    assert.equal(quotes, paid + 2 + free, 'one quote for each payment, one for the full disk, one for the lost send and one for each that was stopped'); void owner;
   } finally { for (const s of [proxy, site]) { s.closeAllConnections(); s.close(); } }
 });

@@ -744,9 +744,14 @@ export async function createPofClient(opts = {}) {
     const memo = new TransactionInstruction({ programId: new PublicKey(MEMO), keys: [], data: Buffer.from(quote.memo, 'utf8') });
     if (allowWalletPayer) {
       status('relay', { phase: 'pay', from: 'wallet', lamports: quote.lamports });
-      const height = Number(await rpc('getBlockHeight', [{ commitment: 'confirmed' }]));
-      await before({ payment: null, payer: W.state().address, until: height + 400 }); // the wallet signs later: its time ends well before that
-      const r = await W.send([SystemProgram.transfer({ fromPubkey: new PublicKey(W.state().address), toPubkey: new PublicKey(quote.payTo), lamports: Number(lamports) }), memo]);
+      const now = await rpc('getLatestBlockhash', [{ commitment: 'confirmed' }]), payer = W.state().address, since = now.context.slot;
+      await before({ payment: null, payer, since, until: now.value.lastValidBlockHeight + 300 }); // the wallet signs later: its time ends well before that
+      // signed, not sent: the signature goes into the record, and the record must still be this window's own
+      const signed = async payment => {
+        const h = await rpc('getLatestBlockhash', [{ commitment: 'confirmed' }]).catch(e => { throw Object.assign(Error('The chain did not answer. Nothing was sent.', { cause: e }), { state: 'unsent' }); });
+        await before({ payment, payer, since, until: h.value.lastValidBlockHeight + 150 }); // also when the wallet took a newer blockhash of its own
+      };
+      const r = await W.send([SystemProgram.transfer({ fromPubkey: new PublicKey(W.state().address), toPubkey: new PublicKey(quote.payTo), lamports: Number(lamports) }), memo], { signed });
       await r.wait(); return r.signature;
     }
     const id = who('vault');
@@ -763,7 +768,7 @@ export async function createPofClient(opts = {}) {
     const signature = await rpc('sendTransaction', [Buffer.from(raw).toString('base64'), { encoding: 'base64', preflightCommitment: 'confirmed' }]);
     for (let i = 0; i < 60; i++) {
       const st = (await rpc('getSignatureStatuses', [[signature]])).value[0];
-      if (st && st.confirmationStatus) { if (st.err) throw Object.assign(Error('the relay payment failed: ' + JSON.stringify(st.err)), { state: 'failed' }); return signature; }
+      if (st && (st.confirmationStatus === 'confirmed' || st.confirmationStatus === 'finalized')) { if (st.err) throw Object.assign(Error('the relay payment failed: ' + JSON.stringify(st.err)), { state: 'failed' }); return signature; }
       await new Promise(r => setTimeout(r, 800));
     }
     throw Error('the relay payment was not confirmed in time');
@@ -788,27 +793,58 @@ export async function createPofClient(opts = {}) {
      asked for: the next certify settles it first. A payment not used yet pays for whatever is certified next. */
   const PAID = () => PAID_PREFIX + who('vault').owner;
   const alreadyPaid = e => Object.assign(e, { paid: true });
+  /* another window of this browser may hold the same box: `held` is what this window last saw of a record, and only that is
+     replaced or removed. The look and the write have no wait between them. */
+  const held = new WeakMap(); let broken = null;
+  const openBox = raw => unseal(JSON.parse(raw), who('vault').kitKey);
   const paid = {
-    async read() { const raw = get(PAID()); if (!raw) return null; try { return await unseal(JSON.parse(raw), who('vault').kitKey); } catch { return null; } },
-    async write(rec) { put(PAID(), JSON.stringify(await seal(rec, who('vault').kitKey))); },
-    async clear() { del(PAID()); },
+    async read() { const raw = get(PAID()); if (!raw) return null; try { const rec = await openBox(raw); held.set(rec, raw); return rec; } catch { broken = raw; return null; } },
+    /* before a payment leaves: throws unless the box is empty or this very payment's, and unless it was really kept */
+    async claim(rec) {
+      const next = JSON.stringify(await seal(rec, who('vault').kitKey)), was = get(PAID());
+      const mine = was === (held.get(rec) ?? null) || (!held.has(rec) && was === broken) || (held.has(rec) && was && (await openBox(was).catch(() => null))?.quote.reference === rec.quote.reference);
+      if (!mine || get(PAID()) !== was) throw Object.assign(Error('A payment was made in another tab of this browser. Nothing was paid here.'), { code: 'PAID_OTHER_TAB', state: 'unsent' });
+      try { put(PAID(), next); } catch (e) { throw Object.assign(Error('This browser could not keep the record of your payment. Nothing was paid.', { cause: e }), { code: 'NO_MEMORY', state: 'unsent' }); }
+      held.set(rec, next);
+    },
+    /* after it: what cannot be written (a full storage, a window that settled it first) leaves the earlier, still true record */
+    async write(rec) { try { await paid.claim(rec); } catch (e) { if (!e.code) throw e; } },
+    async clear(rec) { if (held.has(rec) && get(PAID()) === held.get(rec)) del(PAID()); },
   };
   const sameRequest = (a, b) => a.kind === b.kind && a.value === b.value && a.asset === b.asset && a.tier === b.tier;
-  /* the payment itself: 'landed', 'never' (failed, or its time ran out without it) or 'waiting' */
+  /* the payment itself: 'landed', 'never' (failed, or its time ran out without it) or 'waiting'. The rule of sending.js: "never"
+     needs the finalized height, read first, past the last valid block and a "not there" from a node that is at least that far
+     itself; and one node's first sight of it ("processed"), good or bad, may still turn */
   async function paymentState(rec) {
-    if (!rec.payment) { // paid by a wallet that had not answered yet: the memo names the quote
-      const rows = await rpc('getSignaturesForAddress', [rec.payer, { limit: 100, commitment: 'confirmed' }]);
-      const row = rows.find(x => String(x.memo || '').includes('pof:' + rec.quote.reference));
-      if (row) rec.payment = row.signature; else return Number(await rpc('getBlockHeight', [{ commitment: 'confirmed' }])) > rec.until ? 'never' : 'waiting';
+    const t = await rpc('getLatestBlockhash', [{ commitment: 'finalized' }]).then(r => (r.value.lastValidBlockHeight > 0 && r.context.slot >= 0 ? { height: r.value.lastValidBlockHeight - 150, slot: r.context.slot } : null)).catch(() => null); // a blockhash lives 150 blocks
+    const over = !!t && rec.until > 0 && t.height > rec.until;
+    if (!rec.payment) { // a wallet that had not answered yet, or a page that closed under it: the memo names the quote
+      for (let i = 0; i < (over ? 2 : 1) && !rec.payment; i++) { // the list of an address is written a little after the block: asked twice
+        if (i) await new Promise(r => setTimeout(r, 2000));
+        const found = await byMemo(rec, over ? t.slot : null);
+        if (found === null) return 'waiting'; // the list was too long to read to its end
+        rec.payment = found || null;
+      }
+      if (!rec.payment) return over ? 'never' : 'waiting';
     }
-    const ask = async () => (await rpc('getSignatureStatuses', [[rec.payment], { searchTransactionHistory: true }])).value[0];
-    const read = st => (!st ? null : st.err ? 'never' : st.confirmationStatus === 'processed' ? 'waiting' : 'landed');
-    const first = read(await ask()); if (first) return first;
-    if (Number(await rpc('getBlockHeight', [{ commitment: 'confirmed' }])) <= rec.until) return 'waiting';
-    // out of time; asked again, twice over, because a node that lags or forgets must not make the holder pay twice
-    const again = read(await ask()); if (again) return again;
+    const r = await rpc('getSignatureStatuses', [[rec.payment], { searchTransactionHistory: true }]), s = r.value[0];
+    if (s && (s.confirmationStatus === 'confirmed' || s.confirmationStatus === 'finalized')) return s.err ? 'never' : 'landed';
+    if (s || !over || !(r.context?.slot >= t.slot)) return 'waiting';
+    // a node that forgets old blocks must not make the holder pay twice: this question goes only to nodes that keep them
     const tx = await rpc('getTransaction', [rec.payment, { encoding: 'jsonParsed', commitment: 'confirmed', maxSupportedTransactionVersion: 1 }]);
     return tx ? (tx.meta?.err ? 'never' : 'landed') : 'never';
+  }
+  /* the payer's transaction with this quote's memo: its signature, '' when there is none, null when that is not sure.
+     atLeast: the slot the answering node must have reached (a node behind it refuses, and that is thrown) */
+  async function byMemo(rec, atLeast) {
+    let last = null;
+    for (let page = 0; page < 5; page++) {
+      const rows = await rpc('getSignaturesForAddress', [rec.payer, { limit: 1000, commitment: 'confirmed', ...(last ? { before: last } : {}), ...(atLeast === null ? {} : { minContextSlot: atLeast }) }]);
+      const row = rows.find(x => String(x.memo || '').includes('pof:' + rec.quote.reference)); if (row) return row.signature;
+      if (rows.length < 1000 || rows[rows.length - 1].slot < (rec.since || 0)) return '';
+      last = rows[rows.length - 1].signature;
+    }
+    return null;
   }
   /* is this very attestation the certificate on chain now? null when the chain cannot be read */
   async function onChain(attestation) {
@@ -825,7 +861,7 @@ export async function createPofClient(opts = {}) {
     if (!rec.confirmed) {
       let st; try { st = await paymentState(rec); for (let i = 0; st === 'waiting' && i < (wait ?? 20); i++) { await new Promise(r => setTimeout(r, 1500)); st = await paymentState(rec); } }
       catch (e) { throw alreadyPaid(Object.assign(Error('the payment could not be looked up'), { code: 'PAY_WAIT', cause: e })); }
-      if (st === 'never') { await paid.clear(); return { gone: true, error: Object.assign(Error('the relay payment did not land'), { code: 'PAY_NEVER' }) }; }
+      if (st === 'never') { await paid.clear(rec); return { gone: true, error: Object.assign(Error('the relay payment did not land'), { code: 'PAY_NEVER' }) }; }
       if (st === 'waiting') { await paid.write(rec); throw alreadyPaid(Object.assign(Error('the payment is not seen on the chain yet'), { code: 'PAY_WAIT' })); }
       rec.confirmed = true; await paid.write(rec);
     }
@@ -837,11 +873,11 @@ export async function createPofClient(opts = {}) {
       if (c.details?.done) done = { signature: c.details.certify || null, certificate: null, logIndex: null, payment: rec.payment };
       else if (await onChain(rec.body.attestation)) done = { signature: c.details?.signature || null, certificate: null, logIndex: null, payment: rec.payment };
       else if (['CHAIN_REJECTED', 'ATTESTATION_EXPIRED'].includes(c.code)) { rec.body = null; await paid.write(rec); return { free: true, error: c }; } // the payment is free again
-      else if (['BAD_QUOTE', 'QUOTE_EXPIRED'].includes(c.code)) { await paid.clear(); throw Object.assign(Error(`The relayer does not take the payment ${rec.payment} any more: ${c.message}`), { code: 'PAID_REFUSED', payment: rec.payment, cause: c }); }
+      else if (['BAD_QUOTE', 'QUOTE_EXPIRED'].includes(c.code)) { await paid.clear(rec); throw Object.assign(Error(`The relayer does not take the payment ${rec.payment} any more: ${c.message}`), { code: 'PAID_REFUSED', payment: rec.payment, cause: c }); }
       else throw alreadyPaid(e);
     }
     const out = await relayed({ from, answer: rec.answer, done, payment: rec.payment });
-    await paid.clear();
+    await paid.clear(rec);
     return { done: { ...out, resumed: true, request: rec.request } };
   }
 
@@ -891,9 +927,10 @@ export async function createPofClient(opts = {}) {
     else {
       rec = { v: 1, wallet: W.state().address, quote: { quote: quote.quote, lamports: String(quote.lamports), payTo: quote.payTo, reference: quote.reference }, payment: null, until: null, confirmed: false, ...kept };
       if ((await paid.read())) throw Object.assign(Error('A payment was made in another tab of this browser. Nothing was paid here.'), { code: 'PAID_OTHER_TAB' });
-      try { rec.payment = await payRelay(quote, { allowWalletPayer, before: async p => { Object.assign(rec, p); try { await paid.write(rec); } catch { throw Object.assign(Error('This browser could not keep the record of your payment. Nothing was paid.'), { code: 'NO_MEMORY', state: 'unsent' }); } } }); rec.confirmed = true; await paid.write(rec); }
+      try { rec.payment = await payRelay(quote, { allowWalletPayer, before: async p => { Object.assign(rec, p); await paid.claim(rec); } }); rec.confirmed = true; await paid.write(rec); }
       catch (e) {
-        if (['declined', 'unsent', 'failed', 'expired'].includes(e.state) || !(await paid.read())) { await paid.clear(); throw e; } // it never left, or never can land
+        const left = held.has(rec) && (rec.payment || !W.tellsSigned); // a wallet that tells its signature and told none has sent nothing
+        if (['declined', 'unsent', 'failed', 'expired'].includes(e.state) || !left) { await paid.clear(rec); throw e; } // it never left, or never can land
         // sent, and not seen: the settling below asks the chain
       }
     }
@@ -909,7 +946,7 @@ export async function createPofClient(opts = {}) {
     ready: () => C.ready(), hasher: S.hasherState,
     connect: id => W.connect(id), wallet: () => W.state(),
     deriveVault, deriveRing, isRegistered, register, shield, notes, balance, choose, subject, disclose, attest, certify, kits, controllerOf, vaultSigner: () => vaultSigner(), fundVault, withdraw, linkStart, linkCheck, waitForAge, randomDelay, privacy, credits, remembers,
-    paid: { get: async () => { const r = vault ? await paid.read() : null; return r && { request: r.request, lamports: r.quote.lamports, payment: r.payment }; }, forget: () => paid.clear() },
+    paid: { get: async () => { const r = vault ? await paid.read() : null; return r && { request: r.request, lamports: r.quote.lamports, payment: r.payment }; }, forget: async () => del(PAID()) },
     revokeRelayed, revokeBytesOf, holderCertifyArgs, zkIdentity,
     progress: () => ({ hasher: S.hasherState(), last: lastStatus }),
     local, identity: from => { const id = from === 'ring' ? ring : vault; return id ? { kind: id.kind, owner: id.owner, ownerHash: C.hex(id.ownerHash) } : null; },
